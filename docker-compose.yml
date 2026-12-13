@@ -1,0 +1,63 @@
+name: catolico-video-studio
+
+services:
+  app:
+    build:
+      context: .
+      target: runtime
+    image: catolico-video-studio:1.0.0
+    container_name: catolico-video-studio-app
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${STUDIO_PORT:-8095}:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATA_DIR: /app/data
+      FRONTEND_DIST: /app/frontend/dist
+      WORKER_ENABLED: "true"
+      TZ: UTC
+      STUDIO_UID: ${STUDIO_UID:-1000}
+      STUDIO_GID: ${STUDIO_GID:-1000}
+    volumes:
+      - ./data:/app/data
+    networks:
+      - catolico_studio_net
+    shm_size: "256mb"
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/api/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
+
+  test:
+    profiles: ["test"]
+    build:
+      context: .
+      target: test
+    image: catolico-video-studio:test
+    container_name: catolico-video-studio-test
+    environment:
+      DATA_DIR: /tmp/studio-test-data
+      WORKER_ENABLED: "false"
+    networks:
+      - catolico_studio_net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  catolico_studio_net:
+    name: catolico_studio_net
+    driver: bridge

@@ -1,0 +1,66 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-parchment-50 font-body text-ink-800 antialiased;
+    background-image:
+      radial-gradient(circle at 12% 4%, rgba(217, 182, 90, 0.12), transparent 28%),
+      radial-gradient(circle at 88% 0%, rgba(79, 125, 97, 0.08), transparent 32%),
+      radial-gradient(circle at 50% 100%, rgba(132, 92, 45, 0.05), transparent 40%);
+    background-attachment: fixed;
+    min-height: 100vh;
+  }
+
+  ::selection {
+    @apply bg-gold-300/70 text-ink-900;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-ink-200;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-ink-300;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  textarea {
+    field-sizing: content;
+  }
+}
+
+@layer components {
+  .surface-grain {
+    background-image:
+      linear-gradient(135deg, rgba(255, 255, 255, 0.5), transparent 40%),
+      radial-gradient(circle at 20% 20%, rgba(217, 182, 90, 0.18), transparent 45%);
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+}

@@ -1,0 +1,12 @@
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+pydantic==2.10.4
+pydantic-settings==2.7.1
+SQLAlchemy==2.0.36
+edge-tts==7.4.2
+httpx==0.28.1
+Pillow==11.1.0
+numpy>=1.26,<3
+whiteboard-animator==0.1.1
+python-multipart==0.0.20
+aiofiles==24.1.0
