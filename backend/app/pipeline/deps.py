@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..providers.base import ImageProvider, TTSProvider
-from .animator import WhiteboardAnimator
+from .animator import DrawingHandAnimator
 from .ffmpeg_engine import FFmpegEngine
 
 
@@ -15,7 +15,7 @@ class PipelineDeps:
 
     tts: TTSProvider
     image: ImageProvider
-    animator: WhiteboardAnimator
+    animator: DrawingHandAnimator
     ffmpeg: FFmpegEngine
 
     async def aclose(self) -> None:

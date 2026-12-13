@@ -383,4 +383,38 @@ def parse_script(
         result.warnings.append(
             "El guion supera 3 horas; el render puede tardar muchas horas."
         )
+
+    # --- Advertencias de dinámica visual ---
+    # 1. Si alguna escena normal tiene más de 50 palabras (~20 s con una
+    #    ilustración), advertir al usuario para dividirla en bloques más pequeños.
+    for scene in result.scenes:
+        if scene.kind == "normal" and len(scene.text.split()) > 50:
+            s_idx = scene.index
+            n_words = len(scene.text.split())
+            approx_sec = round(n_words / 148 * 60)
+            result.warnings.append(
+                f"La escena {s_idx} tiene {n_words} palabras (~{approx_sec} s). "
+                "Divídela en bloques de 30-40 palabras para mantener dinamismo visual."
+            )
+
+    # 2. Si el guion total supera 5 minutos y tiene un ritmo muy lento
+    # (menos de 1 escena cada 20 segundos de narración).
+    if result.estimated_duration_seconds > 300:
+        n_scenes = len([s for s in result.scenes if s.kind == "normal"])
+        # Intervalo medio entre escenas normales
+        if n_scenes > 1:
+            intervals = []
+            normal_scenes = [s for s in result.scenes if s.kind == "normal"]
+            for i in range(1, len(normal_scenes)):
+                t_prev = normal_scenes[i - 1].index  # posición ordinal
+                t_curr = normal_scenes[i].index
+                intervals.append(t_curr - t_prev)
+            if intervals:
+                avg_interval = sum(intervals) / len(intervals)
+                if avg_interval > 20:
+                    result.warnings.append(
+                        "El guion supera 5 minutos con un ritmo lento: "
+                        f"entre escenas normales hay {avg_interval:.1f} escenas de "
+                        "espacio. Considera añadir más contenido o reducir descripciones."
+                    )
     return result

@@ -28,6 +28,9 @@ VOICE_FILTER = (
     "alimiter=limit=0.95"
 )
 
+# Color base: blanco neutro puro. Sin tono crema ni textura de pergamino.
+BASE_COLOR = "0xFFFFFF"
+
 
 class FFmpegEngine:
     """Compone clips, concatena y mezcla música sin cargar todo en RAM."""
@@ -80,6 +83,7 @@ class FFmpegEngine:
         height: int = 1080,
         subtitles_path: Path | None = None,
         burn_subtitles: bool = False,
+        use_parchment: bool = False,
     ) -> Path:
         """Compone un clip con pergamino, sello, fades, voz y subtítulos.
 
@@ -180,8 +184,8 @@ class FFmpegEngine:
 
         fade_out_start = max(0.0, duration - 0.25)
         filters.append(
-            f"[{current}]fade=t=in:st=0:d=0.25:color={PARCHMENT_COLOR},"
-            f"fade=t=out:st={fade_out_start:.3f}:d=0.25:color={PARCHMENT_COLOR},"
+            f"[{current}]fade=t=in:st=0:d=0.25:color={'BASE_COLOR' if use_parchment else '0xFFFFFF'},"
+            f"fade=t=out:st={fade_out_start:.3f}:d=0.25:color={'BASE_COLOR' if use_parchment else '0xFFFFFF'},"
             "format=yuv420p[vout]"
         )
         filters.append(f"[2:a]{VOICE_FILTER},apad[aout]")

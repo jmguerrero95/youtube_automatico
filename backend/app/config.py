@@ -19,10 +19,12 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BACKEND_DIR.parent
 
 DEFAULT_VISUAL_STYLE = (
-    "clean black ink hand-drawn marker illustration with minimal flat muted "
-    "colors, pure solid white background #FFFFFF, high contrast line art, "
-    "classical sacred book drawing style, no shading gradients, no gray "
-    "background, no paper texture, no text, no watermark"
+    "clean 2D European ligne claire storybook illustration, crisp thin dark-brown "
+    "ink outlines, flat warm pastel and earthy watercolor colors, bright airy "
+    "daylight lighting, subtle cel-shading, warm cream and neutral white interior "
+    "tones, wide horizontal composition centered with breathing room top and bottom, "
+    "full-scene background, modern friendly editorial art style, no 3D render, "
+    "no photorealism, no dark moody shadows, no text, no watermark"
 )
 
 
@@ -111,6 +113,7 @@ class Settings(BaseSettings):
     word_rate_per_minute: int = 148
     minimum_video_seconds: float = 570.0
     quote_silent_duration: float = 4.5
+    use_parchment: bool = False
 
     @field_validator("data_dir", "frontend_dist", mode="before")
     @classmethod

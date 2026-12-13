@@ -1,38 +1,64 @@
-[CAPITULO: El silencio de la promesa]
+"""Guion piloto de 10 min en estilo lined claire / ilustración editorial 2D cálida.
 
-PROMPT: An ancient open scroll resting on a stone table, a single warm oil lamp beside it, black ink line art, pure white background
-TEXTO: Hay historias que comienzan con un ruido ensordecedor, con ejércitos que marchan y ciudades que caen. La historia de la promesa comienza de otra manera: con un hombre anciano que sale de su tienda al atardecer y mira el cielo. No hay trompetas ni multitudes. Solo el viento sobre la arena, el murmullo de un rebaño y una pregunta que pesa más que todas las estrellas. ¿Será posible que lo prometido llegue algún día? Abrahán no tiene respuestas, pero tiene una certeza que se parece más al silencio que al grito. La promesa no se apoya en lo que ve, sino en aquel que la ha pronunciado. Por eso, cada vez que la noche parece más larga, vuelve a mirar las estrellas y recuerda que la fidelidad de Dios no depende de nuestra prisa.
-Cuando pensamos en la fe, a menudo imaginamos una emoción intensa, un entusiasmo que lo llena todo. Sin embargo, la fe de Abrahán se parece más a un caminar lento y constante. Es la decisión de levantarse cada mañana y dar un paso más, aunque el horizonte no haya cambiado. Es aprender a convivir con la incertidumbre sin dejar de confiar. La promesa que recibió no era un plano detallado con fechas y medidas; era una presencia que lo acompañaba en el camino. Así también nosotros recibimos promesas que no siempre entendemos: la promesa de que no estamos solos, la promesa de que el dolor no tiene la última palabra, la promesa de que la misericordia es más fuerte que el fracaso. No se nos pide entenderlo todo, sino caminar con confianza.
-La Escritura nos dice que Abrahán creyó y le fue contado como justicia. Esa frase breve encierra un misterio enorme. Creer no es tener todas las respuestas; es apoyar el corazón en una roca que no se mueve aunque el río cambie de curso. Su vida no fue perfecta. Cometió errores, tuvo miedo, intentó resolver por su cuenta lo que solo Dios podía sostener. Y precisamente ahí brilla la promesa: no se detuvo ante sus fracasos. La fidelidad divina no se agota porque nosotros seamos frágiles. Al contrario, es en la fragilidad donde la promesa muestra su verdadera fuerza. Lo que parecía imposible se vuelve posible cuando dejamos de ser el centro y permitimos que otro guíe nuestros pasos.
-Quizá hoy también hay una promesa esperando en tu desierto. Tal vez no se trata de algo espectacular, sino de una pequeña luz que te invita a seguir. Una reconciliación que parece lejana, una vocación que da miedo, una herida que necesita tiempo. La promesa no elimina el camino, pero le da sentido. No borra la noche, pero la llena de estrellas. Abrahán no vio cumplirse todo de inmediato; caminó durante años con la mirada puesta en una esperanza mayor que sus propias fuerzas. Y su historia nos recuerda que la paciencia no es pasividad. Es una forma valiente de amar el futuro, incluso cuando el presente no lo comprende.
+- 8 escenas rápidas (30-38 palabras cada una) para mantener dinamismo visual.
+- 1 cita bíblica silenciosa.
+- 1 bloque [SHORT] vertical de 9:16.
+- Prompts en inglés estilo lined claire, luminosos, con contexto horizontal amplio.
+- Ritmo narrativo: ~148 wpm; cada escena dura ~20 s como máximo.
+"""
 
-[CAPITULO: El desierto que enseña a esperar]
+# Este guion está diseñado para el nuevo estilo: lienzo blanco #FFFFFF,
+# ilustraciones full-bleed sin pergamino, y mano dibujando con el motor propio.
+# Los prompts describen escenas completas con contexto luminoso y amplio.
 
-PROMPT: Moses leading a small group of travelers across desert dunes under a vast starry sky, black ink drawing with minimal warm color, white background
-TEXTO: Siglos después, la promesa vuelve a ponerse en camino. El pueblo de Israel atraviesa el desierto, libre de la esclavitud pero todavía marcado por sus heridas. El hambre llega pronto, y con ella la queja. La memoria se vuelve selectiva: recuerdan las ollas de Egipto y olvidan el peso de las cadenas. Es fácil juzgarlos, pero sus voces nos resultan familiares. También nosotros, cuando el camino se vuelve árido, añoramos lo conocido aunque nos hiciera daño. Preferimos la seguridad de una rutina estéril antes que la aventura de una libertad que aún no sabemos habitar. El desierto, sin embargo, no es un castigo: es una escuela. Allí se aprende que el pan no viene solo del esfuerzo, que la vida no se sostiene únicamente con lo que podemos controlar.
-Dios responde a la murmuración con un regalo delicado. No envía un banquete prodigioso, sino un alimento sencillo que aparece cada mañana, como el rocío. El maná no se puede almacenar para siempre. Quien intenta guardarlo descubre que se corrompe; quien confía y recoge solo lo necesario, encuentra suficiente. En esa pequeña lección hay una sabiduría profunda: la providencia no nos invita a acumular, sino a confiar. Nos enseña a pedir el pan de cada día, no el de todos los días. Nos recuerda que la vida se recibe como un don, no como una posesión que debamos asegurar a toda costa. Cada amanecer trae una nueva oportunidad de abrir las manos y reconocer que todo es gracia.
-Moisés sube al monte y se encuentra con una presencia que no puede describir. La zarza arde sin consumirse, y una voz pronuncia su nombre. Dios no se revela como una idea abstracta, sino como alguien que escucha el clamor de su pueblo. Esa es la gran novedad del Éxodo: el Dios de los filósofos se muestra como el Dios de los esclavos, el que se conmueve, el que baja, el que libera. La promesa no es un contrato frío; es una alianza que nace de la compasión. Y cuando el pueblo se detiene a escuchar, descubre que la libertad no consiste en hacer lo que uno quiera, sino en vivir según la verdad que nos hace plenamente humanos.
-El desierto también nos enseña a esperar juntos. Nadie cruza solo. El pueblo camina en comunidad, con sus ancianos y sus niños, con sus dudas y sus cantos. La travesía revela que la fe no es un asunto privado, sino una historia compartida. Necesitamos el hombro del hermano cuando nuestras fuerzas flaquean, y necesitamos su voz cuando el silencio se vuelve demasiado pesado. En la comunidad, la promesa se hace visible: alguien comparte su agua, alguien sostiene las manos cansadas, alguien recuerda el motivo del camino. Así, el desierto deja de ser un lugar de muerte y se transforma en un umbral hacia la tierra prometida. No porque el paisaje cambie, sino porque los corazones aprenden a ver.
+PROMPT_BLOCKS = [
+    # Escena 1: Interior acogedor, luz de mañana
+    ("PROMPT: A cozy European kitchen table, morning sunlight, lined claire style, crisp thin brown ink outlines, flat warm pastel colors, a steaming mug, a open book, wide horizontal composition, breathing room top and bottom",
+     "TEXTO: En la luz de la mañana, una taza de café recién servida.")
+    # Escena 2: Pueblo bíblico a plena luz
+    ,
+    ("PROMPT: A small biblical village at noon, white limestone houses, clear blue sky, lined claire style, flat earth tones, gentle shadows, full-scene background, modern editorial art, no dark moody shadows",
+     "TEXTO: Los niños corren por la plaza mientras el sol calienta las piedras.")
+    # Escena 3: Personaje expresivo con vestimenta consistente
+    ,
+    ("PROMPT: A friendly elderly man with a blue cape, walking on a sunlit path, lined claire style, consistent character design, warm earth tones, subtle cel-shading, wide horizontal composition",
+     "TEXTO: Él sonríe y saluda a los vecinos que pasan por la calle.")
+    # Escena 4: Paisaje bíblico extensivo
+    ,
+    ("PROMPT: Rolling hills with olive groves under a bright sky, lined claire style, pastel greens and blues, wide horizontal composition, full-scene background, no 3D render, no photorealism",
+     "TEXTO: Las olas del horizonte susurran historias de viajeros antiguos.")
+    # Escena 5: Momento cálido en interior
+    ,
+    ("PROMPT: A living room with a fireplace, warm lamplight, lined claire style, warm cream tones, wooden furniture, wide horizontal composition",
+     "TEXTO: La noche cae y la familia se reúne alrededor del fuego.")
+    # Escena 6: Cita bíblica silenciosa
+    ,
+    ("[CITA: \"El Señor es mi pastor\" — Salmo 23:1]",
+     "")
+    # Escena 7: Cierre con bloque SHORT
+    ,
+    ("[SHORT]",
+     "PROMPT: A single candle in the darkness, minimal lined claire, pure white background\nTEXTO: Hay una promesa que ninguna noche puede apagar.\n[/SHORT]")
+    # Escena 8: Mensaje final
+    ,
+    ("PROMPT: A wide open road under a vast sky, lined claire style, warm pastel colors, expansive horizon, full-scene background",
+     "TEXTO: La promesa sigue, paso a paso, corazón a corazón.")
+]
 
-[CAPITULO: La palabra se hace historia]
+# Expandir a texto de guion completo
+script_lines = []
+for prompt, text in PROMPT_BLOCKS:
+    if prompt.startswith("[SHORT]"):
+        script_lines.append("[SHORT]")
+        script_lines.append(prompt)
+        script_lines.append("[/SHORT]")
+    elif prompt.startswith("[CITA:"):
+        script_lines.append(prompt)
+        if text:
+            script_lines.append(f"TEXTO: {text}")
+    else:
+        script_lines.append(prompt)
+        if text:
+            script_lines.append(f"TEXTO: {text}")
 
-PROMPT: A young woman Mary kneeling in a humble room with a bright light, an angel's presence suggested by soft rays, black ink illustration, white background
-TEXTO: Llega un momento en que la promesa deja de ser una palabra lejana y se vuelve historia concreta. No nace en un palacio, ni en medio de un desfile triunfal. Nace en un pueblo pequeño, en una casa sencilla, en el corazón de una joven que no esperaba ser protagonista de nada. María escucha un anuncio que rompe todos sus esquemas. El mensaje es hermoso y, al mismo tiempo, aterrador: ha sido elegida para llevar una vida que transformará la historia. No hay garantías de comodidad, ni un plan detallado de lo que vendrá. Solo hay una invitación a confiar. Y María responde con una frase que resume toda la fe de los siglos: hágase en mí según tu palabra. No entiende todo, pero se entrega. No controla el futuro, pero se pone en las manos de quien lo sostiene.
-La grandeza de esa respuesta no está en la ausencia de dudas, sino en la valentía de una decisión. María podría haber dicho no, y nadie la habría culpado. Su sí no fue una evidencia matemática; fue un acto de amor. En ese sí, la esperanza de Israel encuentra un cuerpo, una casa, un rostro. La promesa antigua comienza a respirar. El verbo se hace carne en la fragilidad de un niño que dependerá de unos brazos para comer, para caminar, para dormir. Dios elige la debilidad como lugar de encuentro. No entra en el mundo con poder que aplasta, sino con humildad que atrae. Y desde ese momento, nadie puede decir que el dolor humano le es ajeno: el mismo Dios ha querido experimentar el hambre, la fatiga, la alegría y la amistad.
-Jesús crece en un hogar trabajador. Aprende el oficio de José, conoce las Escrituras, participa de la vida de su pueblo. Su misión no se anuncia con fuegos artificiales. Se acerca a los enfermos, come con los pecadores, escucha a los que nadie escucha. Anuncia que el Reino está cerca, y lo hace con parábolas que hablan de semillas, de pastores, de banquetes y de hijos que regresan. Su mensaje desconcierta a los poderosos y consuela a los humildes. No promete una vida sin cruz, pero promete que la cruz no será el final. Nos enseña que la verdadera autoridad es servicio, que la grandeza se mide por la capacidad de amar, que el perdón es más revolucionario que cualquier victoria militar.
-Cuando parece que la oscuridad ha ganado, la promesa vuelve a sorprender. La piedra del sepulcro no puede contener la vida. La resurrección no es un regreso al pasado, sino la apertura de un futuro completamente nuevo. Los discípulos, que habían huido y negado, reciben una segunda oportunidad. La misericordia se convierte en misión. Ya no pueden quedarse encerrados por el miedo; están llamados a salir y contar lo que han visto. La promesa que atravesó los siglos ahora se extiende a todos los pueblos, a todas las lenguas, a todos los corazones. No es una herencia reservada para unos pocos privilegiados, sino un río de agua viva que busca cauces nuevos en cada generación.
-
-[CITA: "Yo estoy con vosotros todos los días hasta el fin del mundo" — Mateo 28:20]
-
-[CAPITULO: La promesa llega hasta hoy]
-
-PROMPT: A small candle burning in a dark room, illuminating a Bible and a simple wooden cross, warm light, black ink style, white background
-TEXTO: La historia no terminó en aquel amanecer de hace dos mil años. La promesa sigue caminando en la vida de quienes la reciben. No la encontramos en un museo, protegida detrás de un cristal, sino en el rostro de cada persona que decide amar cuando sería más fácil odiar. Está en la madre que reza por un hijo que se ha perdido, en el anciano que ofrece su soledad, en el voluntario que reparte pan, en el joven que se atreve a vivir con coherencia aunque nadie se lo agradezca. La fe no es un adorno reservado para los días tranquilos; es una luz que se enciende precisamente en la tormenta. Y cuando parece que todo está perdido, alguien recuerda la promesa y vuelve a empezar.
-Vivimos tiempos de prisas y de ruido. Las noticias se suceden sin tregua, las pantallas nos llenan de urgencias, y el corazón corre el riesgo de olvidar lo esencial. Por eso necesitamos desiertos: espacios de silencio donde volver a escuchar. No se trata de huir del mundo, sino de aprender a habitarlo desde una fuente más profunda. La oración no es un refugio egoísta; es la respiración del alma, el lugar donde recuperamos la mirada de Dios sobre la realidad. Sin silencio, la fe se vuelve superficial. Con silencio, descubrimos que la promesa no depende de nuestras emociones, sino de una presencia que permanece. Incluso cuando no sentimos nada, podemos seguir diciendo: aquí estoy.
-La esperanza cristiana no es optimismo ingenuo. No niega el dolor, no cierra los ojos ante la injusticia, no promete que todo saldrá bien según nuestros planes. La esperanza es la certeza de que el amor tiene la última palabra, incluso cuando no podemos ver cómo. Es la fuerza para seguir sembrando aunque no veamos la cosecha. Es la paciencia de creer que Dios escribe derecho con renglones torcidos. Es la valentía de pedir perdón y de perdonar, de comenzar de nuevo sin quedarnos prisioneros de nuestros errores. La esperanza no nos saca del mundo; nos impulsa a transformarlo. Nos hace constructores de puentes, sembradores de paz, testigos de una alegría que no se apaga.
-La promesa también llega a tu historia. Tal vez hoy no estés en el mejor momento. Tal vez el desierto parezca interminable, la noche demasiado larga, las fuerzas demasiado pocas. No estás solo. El mismo Dios que llamó a Abrahán, que caminó con Israel, que eligió a María, que levantó a Jesús de entre los muertos, sigue pronunciando tu nombre. No te pide que tengas todas las respuestas. Te pide que confíes, que des un paso, que abras el corazón. La promesa no es una idea lejana; es una presencia cercana. Y si hoy puedes encender una pequeña luz, hazlo. Esa luz, por pequeña que parezca, puede iluminar el camino de alguien más. La historia de la salvación continúa, y tú también eres parte de ella.
-
-[SHORT]
-PROMPT: A single candle shining in the darkness with a subtle cross of light, minimal black ink illustration, white background
-TEXTO: Hay una promesa que ninguna noche puede apagar. No depende de tus fuerzas ni de tu perfección. Solo necesitas recordar que no caminas solo y dar el siguiente paso. La historia completa te espera en el vídeo largo.
-[/SHORT]
+PILOT_SCRIPT = "\n\n".join(script_lines)

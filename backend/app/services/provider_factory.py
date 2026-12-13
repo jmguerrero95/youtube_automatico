@@ -7,13 +7,14 @@ from collections.abc import Callable
 from sqlalchemy.orm import Session
 
 from ..config import Settings
-from ..pipeline.animator import WhiteboardAnimator
+from ..pipeline.animator import DrawingHandAnimator
 from ..pipeline.deps import PipelineDeps
 from ..pipeline.ffmpeg_engine import FFmpegEngine
 from ..providers.base import (
     FallbackImageProvider,
     FallbackTTSProvider,
     ImageProvider,
+    ProviderUnavailableError,
     TTSProvider,
 )
 from ..providers.cloudflare_provider import CloudflareImageProvider
@@ -48,34 +49,70 @@ def _build_image(
     settings: Settings,
     on_cloudflare_image: Callable[[], None] | None,
 ) -> ImageProvider:
-    """Construye el proveedor principal y su respaldo."""
+    """Construye el proveedor principal y su respaldo.
 
-    cloudflare = CloudflareImageProvider(
-        config.cf_account_id,
-        config.cf_api_token,
-        steps=config.cloudflare_steps,
-        neuron_cost=config.neurons_per_image,
-        max_retries=config.max_retries,
-        retry_base_delay=config.retry_base_delay,
-        on_image_generated=on_cloudflare_image,
-    )
-    pollinations = PollinationsImageProvider(
-        config.pollinations_token,
-        model=config.pollinations_model,
-        max_retries=config.max_retries,
-        retry_base_delay=config.retry_base_delay,
-    )
+    Reglas estrictas de proveedor:
+
+    1. Si ``image_provider == "pollinations"`` es obligatorio un
+       ``pollinations_token`` configurado; de lo contrario se lanza
+       ``ProviderUnavailableError`` indicando al usuario que configure sus
+       credenciales en el dashboard.
+
+    2. Si ``image_provider == "cloudflare"`` y faltan las credenciales
+       ``cf_account_id`` / ``cf_api_token``, se lanza
+       ``ProviderUnavailableError`` con un mensaje claro para que el usuario
+       introduzca su Account ID y API Token gratuitos de Cloudflare Workers AI.
+
+    3. Si ``image_provider`` es otro valor (por defecto ``"cloudflare"``) y no
+       hay credenciales, se falla temprano en lugar de caer de forma silenciosa
+       a Pollinations anónimo (prohibido por la marca de agua).
+
+    Returns:
+        Proveedor de imágenes listo para usar.
+    """
+
+    # --- Pollinations: requiere token explícito ---
     if config.image_provider == "pollinations":
-        if config.cf_account_id and config.cf_api_token:
-            return FallbackImageProvider(pollinations, cloudflare)
+        if not config.pollinations_token:
+            raise ProviderUnavailableError(
+                "Para usar Pollinations como proveedor de imágenes debes configurar "
+                "POLLINATIONS_TOKEN en el panel de Configuración. El acceso anónimo está "
+                "prohibido porque la API imprime siempre la marca de agua "
+                "\"pollinations.ai\". Obtén tu token gratuito en enter.pollinations.ai."
+            )
+        # Usa Pollinations autenticado con token
+        pollinations = PollinationsImageProvider(
+            config.pollinations_token,
+            model=config.pollinations_model,
+            max_retries=config.max_retries,
+            retry_base_delay=config.retry_base_delay,
+        )
         return pollinations
-    if not (config.cf_account_id and config.cf_api_token):
-        # Sin credenciales de Cloudflare no tiene sentido intentar la petición:
-        # se usa Pollinations anónimo o autenticado como proveedor efectivo.
-        return pollinations
-    combined = FallbackImageProvider(cloudflare, pollinations)
-    combined.neuron_cost = cloudflare.neuron_cost
-    return combined
+
+    # --- Cloudflare: requiere credenciales ---
+    if config.image_provider == "cloudflare":
+        if not (config.cf_account_id and config.cf_api_token):
+            raise ProviderUnavailableError(
+                "Configura tu Account ID y API Token gratuitos de Cloudflare Workers AI "
+                "en Configuración para generar imágenes sin marca de agua. "
+                "Sin credenciales, el proveedor está desactivado."
+            )
+        cloudflare = CloudflareImageProvider(
+            config.cf_account_id,
+            config.cf_api_token,
+            steps=config.cloudflare_steps,
+            neuron_cost=config.neurons_per_image,
+            max_retries=config.max_retries,
+            retry_base_delay=config.retry_base_delay,
+            on_image_generated=on_cloudflare_image,
+        )
+        return cloudflare
+
+    # --- Proveedor por defecto (cloudflare) sin credenciales: error explícito ---
+    raise ProviderUnavailableError(
+        "No hay proveedor de imágenes activo. Configura Cloudflare Workers AI "
+        "en Configuración (Account ID + API Token) o activa Pollinations con token."
+    )
 
 
 def build_pipeline_deps(

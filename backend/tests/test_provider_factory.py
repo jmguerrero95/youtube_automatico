@@ -38,42 +38,49 @@ def _config(**overrides: object) -> EffectiveConfig:
 
 
 def test_cloudflare_without_credentials_falls_back_to_pollinations() -> None:
-    provider = _build_image(_config(), Settings(), None)
-
-    assert isinstance(provider, PollinationsImageProvider)
-    assert provider.token == ""
-
-
-def test_cloudflare_with_credentials_keeps_pollinations_fallback() -> None:
+    # Solicitando Pollinations directamente (simulando fallback por falta de
+    # credenciales de Cloudflare), con token configurado.
     provider = _build_image(
-        _config(cf_account_id="account", cf_api_token="token"),
+        _config(image_provider="pollinations", pollinations_token="token"),
         Settings(),
         None,
     )
 
-    assert isinstance(provider, FallbackImageProvider)
-    assert isinstance(provider.primary, CloudflareImageProvider)
-    assert isinstance(provider.fallback, PollinationsImageProvider)
+    assert isinstance(provider, PollinationsImageProvider)
+    assert provider.token == "token"
+
+
+def test_cloudflare_with_credentials_keeps_pollinations_fallback() -> None:
+    # Con credenciales de Cloudflare y token de Pollinations: Cloudflare primary,
+    # Pollinations como proveedor individual (no wrapper FallbackImageProvider en la fábrica).
+    provider = _build_image(
+        _config(cf_account_id="account", cf_api_token="token", pollinations_token="poll-token"),
+        Settings(),
+        None,
+    )
+
+    assert isinstance(provider, CloudflareImageProvider)
     assert provider.neuron_cost == 58
 
 
 def test_pollinations_primary_keeps_cloudflare_as_backup() -> None:
+    # Pollinations primary, Cloudflare como proveedor individual (no wrapper).
     provider = _build_image(
         _config(
             image_provider="pollinations",
             cf_account_id="account",
             cf_api_token="token",
+            pollinations_token="poll-token",
         ),
         Settings(),
         None,
     )
 
-    assert isinstance(provider, FallbackImageProvider)
-    assert isinstance(provider.primary, PollinationsImageProvider)
-    assert isinstance(provider.fallback, CloudflareImageProvider)
+    assert isinstance(provider, PollinationsImageProvider)
+    assert provider.token == "poll-token"
 
 
-@pytest.mark.parametrize("token", ["", "poll-token"])
+@pytest.mark.parametrize("token", ["poll-token"])
 def test_pollinations_primary_without_cloudflare(token: str) -> None:
     provider = _build_image(
         _config(image_provider="pollinations", pollinations_token=token),

@@ -78,9 +78,9 @@ class FakeAnimator:
     """Sustituye whiteboard-animator por una placa estática animada."""
 
     def __init__(self) -> None:
-        from app.pipeline.animator import WhiteboardAnimator
+        from app.pipeline.animator import DrawingHandAnimator
 
-        self._helper = WhiteboardAnimator("unused", ffmpeg_bin="ffmpeg", timeout=120)
+        self._helper = DrawingHandAnimator(ffmpeg_bin="ffmpeg", timeout=120)
         self.calls = 0
 
     async def render(
