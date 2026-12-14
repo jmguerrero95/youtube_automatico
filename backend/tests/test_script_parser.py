@@ -140,6 +140,28 @@ def test_duration_neurons_and_warning() -> None:
     assert any("9.5 minutos" in warning for warning in short.warnings)
 
 
+def test_slow_pace_warning_uses_real_seconds_per_scene() -> None:
+    """El aviso de ritmo lento mide segundos reales por escena ilustrada."""
+
+    block = "TEXTO: " + " ".join(["palabra"] * 190)
+    parsed = parse_script("\n\n".join([block] * 4))
+    assert parsed.estimated_duration_seconds > 300
+    slow = [w for w in parsed.warnings if "ritmo lento" in w]
+    assert len(slow) == 1
+    assert "por escena" in slow[0]
+    expected = parsed.estimated_duration_seconds / 4
+    assert f"{expected:.1f} s" in slow[0]
+
+
+def test_many_scenes_do_not_trigger_slow_pace_warning() -> None:
+    """Muchas escenas cortas mantienen un ritmo ágil aunque el vídeo dure."""
+
+    block = "TEXTO: " + " ".join(["palabra"] * 70)
+    parsed = parse_script("\n\n".join([block] * 12))
+    assert parsed.estimated_duration_seconds > 300
+    assert not any("ritmo lento" in warning for warning in parsed.warnings)
+
+
 def test_quote_duration_and_short_warning() -> None:
     script = """
 [SHORT]

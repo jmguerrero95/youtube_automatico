@@ -15,6 +15,7 @@ from ..pipeline.orchestrator import (
     PipelineBusyError,
     PipelineError,
 )
+from ..providers.base import ProviderQuotaError
 from ..schemas import SceneOut, SceneRegenerateRequest, SceneUpdate
 from .deps import get_orchestrator
 
@@ -74,6 +75,8 @@ async def regenerate_scene(
         scene = await orchestrator.regenerate_scene(scene_id, payload.prompt)
     except PipelineBusyError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ProviderQuotaError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except PipelineError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return SceneOut.from_scene(scene)

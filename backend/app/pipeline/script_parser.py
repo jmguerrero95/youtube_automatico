@@ -404,23 +404,16 @@ def parse_script(
             )
 
     # 2. Si el guion total supera 5 minutos y tiene un ritmo muy lento
-    # (menos de 1 escena cada 20 segundos de narración).
+    # (más de 45 segundos reales de narración por escena ilustrada).
     if result.estimated_duration_seconds > 300:
         n_scenes = len([s for s in result.scenes if s.kind == "normal"])
-        # Intervalo medio entre escenas normales
-        if n_scenes > 1:
-            intervals = []
-            normal_scenes = [s for s in result.scenes if s.kind == "normal"]
-            for i in range(1, len(normal_scenes)):
-                t_prev = normal_scenes[i - 1].index  # posición ordinal
-                t_curr = normal_scenes[i].index
-                intervals.append(t_curr - t_prev)
-            if intervals:
-                avg_interval = sum(intervals) / len(intervals)
-                if avg_interval > 20:
-                    result.warnings.append(
-                        "El guion supera 5 minutos con un ritmo lento: "
-                        f"entre escenas normales hay {avg_interval:.1f} escenas de "
-                        "espacio. Considera añadir más contenido o reducir descripciones."
-                    )
+        if n_scenes > 0:
+            avg_seconds_per_scene = result.estimated_duration_seconds / n_scenes
+            if avg_seconds_per_scene > 45.0:
+                result.warnings.append(
+                    "El guion supera 5 minutos con un ritmo lento: "
+                    f"hay {avg_seconds_per_scene:.1f} s de narración por escena "
+                    "ilustrada. Considera añadir más escenas o acortar las "
+                    "descripciones."
+                )
     return result

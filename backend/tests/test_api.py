@@ -7,7 +7,14 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.models import Project, ProjectStatus, Scene, SceneKind
+from app.database import SessionLocal
+from app.models import Project, ProjectStatus, Scene, SceneKind, SceneStatus
+from app.pipeline.deps import PipelineDeps
+from app.providers.base import (
+    ImageProvider,
+    ImageProviderError,
+    ProviderQuotaError,
+)
 
 SCRIPT = """
 PROMPT: A sacred heart drawn in black ink
@@ -264,3 +271,101 @@ def test_queue_status_endpoint(client: TestClient) -> None:
     assert payload["worker_state"] == "deshabilitado"
     assert payload["active"] is False
     assert payload["queued"] == []
+
+
+class _FailingImage(ImageProvider):
+    """Proveedor que falla siempre con el error indicado."""
+
+    name = "failing-image"
+    neuron_cost = 0
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    async def generate(self, prompt: str) -> bytes:
+        raise self.error
+
+    async def test_connection(self) -> dict:
+        return {"ok": False}
+
+
+def _create_scene_without_rendering() -> int:
+    """Inserta un proyecto y una escena mínimos para probar la API."""
+
+    with SessionLocal() as db:
+        project = Project(title="Regeneración", voice="es-CO-GonzaloNeural")
+        db.add(project)
+        db.commit()
+        db.refresh(project)
+        scene = Scene(
+            project_id=project.id,
+            index=1,
+            text="Texto de prueba.",
+            prompt="Prompt de prueba",
+        )
+        db.add(scene)
+        db.commit()
+        db.refresh(scene)
+        return scene.id
+
+
+def _regenerate_with_error(
+    client: TestClient, scene_id: int, error: Exception
+) -> object:
+    """Llama al endpoint con un proveedor de imágenes que falla."""
+
+    orchestrator = client.app.state.orchestrator
+    previous = orchestrator._deps_override
+    orchestrator._deps_override = PipelineDeps(
+        tts=None,  # type: ignore[arg-type]
+        image=_FailingImage(error),
+        animator=None,  # type: ignore[arg-type]
+        ffmpeg=None,  # type: ignore[arg-type]
+    )
+    try:
+        return client.post(
+            f"/api/scenes/{scene_id}/regenerate",
+            json={"prompt": "Prompt actualizado"},
+        )
+    finally:
+        orchestrator._deps_override = previous
+
+
+def test_regenerate_scene_returns_400_on_image_provider_error(
+    client: TestClient,
+) -> None:
+    """Un fallo de imagen devuelve 400 y guarda el mensaje en la escena."""
+
+    scene_id = _create_scene_without_rendering()
+    response = _regenerate_with_error(
+        client,
+        scene_id,
+        ImageProviderError("falso positivo NSFW en la escena"),
+    )
+
+    assert response.status_code == 400
+    assert "falso positivo NSFW" in response.json()["detail"]
+    with SessionLocal() as db:
+        scene = db.get(Scene, scene_id)
+        assert scene is not None
+        assert scene.status == SceneStatus.ERROR
+        assert scene.error_message == "falso positivo NSFW en la escena"
+
+
+def test_regenerate_scene_returns_429_on_quota_error(client: TestClient) -> None:
+    """Un agotamiento de cuota devuelve 429 con el mensaje del proveedor."""
+
+    scene_id = _create_scene_without_rendering()
+    response = _regenerate_with_error(
+        client,
+        scene_id,
+        ProviderQuotaError("cuota de Cloudflare agotada"),
+    )
+
+    assert response.status_code == 429
+    assert "cuota de Cloudflare agotada" in response.json()["detail"]
+    with SessionLocal() as db:
+        scene = db.get(Scene, scene_id)
+        assert scene is not None
+        assert scene.status == SceneStatus.ERROR
+        assert scene.error_message == "cuota de Cloudflare agotada"

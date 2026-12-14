@@ -16,9 +16,17 @@ from app.database import SessionLocal
 from app.models import Project, ProjectStatus, Scene, SceneStatus
 from app.pipeline.deps import PipelineDeps
 from app.pipeline.ffmpeg_engine import FFmpegEngine
-from app.pipeline.orchestrator import Orchestrator
+from app.pipeline import image_processor
+from app.pipeline import orchestrator as orchestrator_module
+from app.pipeline.orchestrator import Orchestrator, PipelineError
 from app.pipeline.subtitles import text_to_srt
-from app.providers.base import ImageProvider, TTSProvider
+from app.providers.base import (
+    ImageProvider,
+    ImageProviderError,
+    ProviderError,
+    ProviderQuotaError,
+    TTSProvider,
+)
 from app.services.events import EventBus
 from app.services.storage import Storage
 from app.services.usage_tracker import UsageTracker
@@ -73,6 +81,61 @@ class FakeImage(ImageProvider):
 
     async def test_connection(self) -> dict[str, Any]:
         return {"ok": True}
+
+
+class FailingImage(FakeImage):
+    """Proveedor que siempre falla con el error indicado."""
+
+    def __init__(self, error: ProviderError) -> None:
+        super().__init__()
+        self.error = error
+
+    async def generate(self, prompt: str) -> bytes:
+        self.calls += 1
+        self.prompts.append(prompt)
+        raise self.error
+
+
+class StubShortAnimator:
+    """Animador mínimo para probar ``_stage_short`` sin FFmpeg real."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def render(self, image_path: Path, duration: float, output_path: Path, **_: Any) -> Path:
+        self.calls += 1
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"animation")
+        return output_path
+
+    async def render_static_card(
+        self, image_path: Path, duration: float, output_path: Path, **_: Any
+    ) -> Path:
+        self.calls += 1
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"card")
+        return output_path
+
+
+class StubShortFFmpeg:
+    """FFmpeg mínimo que solo escribe archivos de salida."""
+
+    async def build_clip(
+        self, animation: Path, audio: Path, clip: Path, *_: Any, **__: Any
+    ) -> Path:
+        clip.parent.mkdir(parents=True, exist_ok=True)
+        clip.write_bytes(b"clip")
+        return clip
+
+    async def concat(self, clips: list[Path], output: Path) -> Path:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"concat")
+        return output
+
+    async def mix_music(self, source: Path, music: Path | None, output: Path) -> Path:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"mix")
+        return output
 
 
 class FakeAnimator:
@@ -438,4 +501,159 @@ async def test_update_scene_invalidates_text_cache(
     assert scene.audio_path is None
     assert scene.audio_hash == ""
     assert old_audio and not Path(old_audio).exists()
+    db.close()
+
+
+@pytest.mark.asyncio
+async def test_stage_short_writes_full_bleed_vertical_from_wide_image(
+    orchestrator: tuple[Orchestrator, FakeTTS, FakeImage, FakeAnimator],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Sin clean_9x16 previo, el Short se recorta full-bleed desde el 16:9."""
+
+    instance, _tts, _image, _animator = orchestrator
+    db = SessionLocal()
+    project = _create_project(db)
+    wide = tmp_path / "wide.png"
+    Image.new("RGB", (1920, 1080), (12, 34, 56)).save(wide)
+    scene = Scene(
+        project_id=project.id,
+        index=1,
+        text="Texto de la escena.",
+        prompt="Wide scene with a priest",
+        duration_seconds=1.0,
+        audio_path=str(tmp_path / "scene.mp3"),
+        srt_path=str(tmp_path / "scene.srt"),
+        image_16x9_path=str(wide),
+    )
+    db.add(scene)
+    db.commit()
+    db.refresh(scene)
+
+    deps = instance._deps_override
+    assert deps is not None
+    deps.animator = StubShortAnimator()  # type: ignore[assignment]
+    deps.ffmpeg = StubShortFFmpeg()  # type: ignore[assignment]
+
+    async def fake_silence(
+        path: Path, duration: float, ffmpeg_bin: str = "ffmpeg"
+    ) -> Path:
+        del duration, ffmpeg_bin
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"silence")
+        return path
+
+    def fake_closing_card(text: str, path: Path, **_: Any) -> Path:
+        del text
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"closing")
+        return path
+
+    monkeypatch.setattr(orchestrator_module, "create_silence_audio", fake_silence)
+    monkeypatch.setattr(
+        orchestrator_module.image_processor,
+        "render_closing_card",
+        fake_closing_card,
+    )
+
+    await instance._stage_short(
+        db,
+        project,
+        deps,
+        tmp_path / "parchment.png",
+        None,
+        None,
+        [scene],
+    )
+
+    target = instance.storage.scene_image_path(project.id, scene.index, "clean_9x16")
+    db.refresh(scene)
+    assert scene.image_9x16_path == str(target)
+    assert target.exists()
+
+    with Image.open(wide) as source:
+        expected = ImageOps.fit(
+            source.convert("RGB"),
+            (1080, 1920),
+            method=Image.Resampling.LANCZOS,
+        )
+    with Image.open(target) as vertical:
+        actual = np.asarray(vertical.convert("RGB"))
+    assert actual.shape == (1920, 1080, 3)
+    assert np.array_equal(actual, np.asarray(expected))
+    # El color de origen cubre todo el lienzo: no hay franjas blancas.
+    assert not np.any(np.all(actual >= 250, axis=2))
+    db.close()
+
+
+@pytest.mark.asyncio
+async def test_regenerate_scene_marks_error_on_image_provider_failure(
+    orchestrator: tuple[Orchestrator, FakeTTS, FakeImage, FakeAnimator],
+) -> None:
+    """Un ImageProviderError queda guardado y se convierte en PipelineError."""
+
+    instance, _tts, _image, _animator = orchestrator
+    db = SessionLocal()
+    project = _create_project(db)
+    project_id = project.id
+    db.close()
+    await instance.process(project_id)
+
+    db = SessionLocal()
+    scene = db.scalar(
+        select(Scene).where(Scene.project_id == project_id).order_by(Scene.index)
+    )
+    assert scene is not None
+    scene_id = scene.id
+    db.close()
+
+    assert instance._deps_override is not None
+    instance._deps_override.image = FailingImage(
+        ImageProviderError("falso positivo NSFW en la escena")
+    )
+    with pytest.raises(PipelineError, match="falso positivo NSFW"):
+        await instance.regenerate_scene(scene_id, "nuevo prompt")
+
+    db = SessionLocal()
+    scene = db.get(Scene, scene_id)
+    assert scene is not None
+    assert scene.status == SceneStatus.ERROR
+    assert scene.error_message == "falso positivo NSFW en la escena"
+    db.close()
+
+
+@pytest.mark.asyncio
+async def test_regenerate_scene_propagates_quota_error_and_marks_scene(
+    orchestrator: tuple[Orchestrator, FakeTTS, FakeImage, FakeAnimator],
+) -> None:
+    """ProviderQuotaError se guarda en la escena y se propaga tal cual."""
+
+    instance, _tts, _image, _animator = orchestrator
+    db = SessionLocal()
+    project = _create_project(db)
+    project_id = project.id
+    db.close()
+    await instance.process(project_id)
+
+    db = SessionLocal()
+    scene = db.scalar(
+        select(Scene).where(Scene.project_id == project_id).order_by(Scene.index)
+    )
+    assert scene is not None
+    scene_id = scene.id
+    db.close()
+
+    assert instance._deps_override is not None
+    instance._deps_override.image = FailingImage(
+        ProviderQuotaError("cuota de Cloudflare agotada")
+    )
+    with pytest.raises(ProviderQuotaError, match="cuota de Cloudflare agotada"):
+        await instance.regenerate_scene(scene_id, "nuevo prompt")
+
+    db = SessionLocal()
+    scene = db.get(Scene, scene_id)
+    assert scene is not None
+    assert scene.status == SceneStatus.ERROR
+    assert scene.error_message == "cuota de Cloudflare agotada"
     db.close()

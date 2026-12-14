@@ -1113,17 +1113,21 @@ class Orchestrator:
                         project.id, scene.index, "clean_9x16"
                     )
                     if scene.image_16x9_path and Path(scene.image_16x9_path).exists():
-                        from PIL import Image
+                        from PIL import Image, ImageOps
 
-                        source_image = Image.open(scene.image_16x9_path)
-                        canvas = await asyncio.to_thread(
-                            image_processor.fit_on_canvas,
-                            source_image,
-                            (1080, 1920),
-                        )
-                        await asyncio.to_thread(
-                            canvas.save, target, "PNG", optimize=True
-                        )
+                        source_16x9 = str(scene.image_16x9_path)
+
+                        def _write_vertical() -> None:
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            with Image.open(source_16x9) as source_image:
+                                canvas = ImageOps.fit(
+                                    source_image.convert("RGB"),
+                                    (1080, 1920),
+                                    method=Image.Resampling.LANCZOS,
+                                )
+                                canvas.save(target, "PNG", optimize=True)
+
+                        await asyncio.to_thread(_write_vertical)
                         scene.image_9x16_path = str(target)
                         source = str(target)
                 if not source or not Path(source).exists():
@@ -1429,6 +1433,34 @@ class Orchestrator:
                 )
                 await self._publish_project(project)
                 return scene
+            except ProviderQuotaError as exc:
+                db.rollback()
+                scene.error_message = str(exc)
+                scene.status = SceneStatus.ERROR
+                db.add(scene)
+                db.commit()
+                await self._log(
+                    project.id,
+                    f"Escena {scene.index:02d} falló: {exc}",
+                    level="error",
+                    scene=scene.index,
+                )
+                await self._publish_project(project)
+                raise ProviderQuotaError(str(exc)) from exc
+            except (ImageProviderError, ProviderError) as exc:
+                db.rollback()
+                scene.error_message = str(exc)
+                scene.status = SceneStatus.ERROR
+                db.add(scene)
+                db.commit()
+                await self._log(
+                    project.id,
+                    f"Escena {scene.index:02d} falló: {exc}",
+                    level="error",
+                    scene=scene.index,
+                )
+                await self._publish_project(project)
+                raise PipelineError(str(exc)) from exc
             except Exception:
                 db.rollback()
                 raise

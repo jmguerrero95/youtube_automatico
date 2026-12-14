@@ -37,7 +37,7 @@ const SNIPPETS = {
   chapter: "\n[CAPITULO: Nuevo capítulo]\n",
   quote: '\n[CITA: "Texto de la cita" — Libro 1:1]\n',
   shortStart: "\n[SHORT]\nTEXTO: Gancho inicial para el Short.\n[/SHORT]\n",
-  prompt: "\nPROMPT: classical sacred black ink illustration, white background\nTEXTO: Narración de la escena.\n",
+  prompt: "\nPROMPT: Wide-angle medium shot inside a bright Catholic church, a priest at the altar facing the congregation, simple uncluttered composition\nTEXTO: Narración de la escena.\n",
 };
 
 const TEMPLATE = `[CAPITULO: Introducción]
