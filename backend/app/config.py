@@ -12,19 +12,36 @@ import os
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 PROJECT_ROOT = BACKEND_DIR.parent
 
+# Coste real de FLUX.1 Schnell en 1024x1024. Cloudflare factura cuatro tiles
+# de 512x512 y el consumo escala linealmente con los pasos de inferencia.
+FLUX_NEURON_BASE = 19.2
+FLUX_NEURON_PER_STEP = 38.4
+
+
+def neurons_for_steps(steps: int) -> int:
+    """Devuelve las neuronas reales de FLUX.1 Schnell para ``steps``.
+
+    La fórmula oficial para una imagen 1024x1024 (4 tiles de 512x512) es
+    ``round(19.2 + steps * 38.4)``: 173 con 4 pasos, 134 con 3 y 96 con 2.
+    """
+
+    return int(round(FLUX_NEURON_BASE + max(1, int(steps)) * FLUX_NEURON_PER_STEP))
+
+
 DEFAULT_VISUAL_STYLE = (
     "clean 2D European ligne claire storybook illustration, crisp thin dark-brown "
-    "ink outlines, flat warm pastel and earthy watercolor colors, bright airy "
-    "daylight lighting, subtle cel-shading, warm cream and neutral white interior "
-    "tones, wide horizontal composition centered with breathing room top and bottom, "
-    "full-scene background, modern friendly editorial art style, no 3D render, "
-    "no photorealism, no dark moody shadows, no text, no watermark"
+    "ink outlines, complete well-proportioned human figures with clear complete "
+    "heads and faces, simple uncluttered scene with 1 to 3 distinct characters, "
+    "flat warm pastel and earthy watercolor colors, bright airy daylight lighting, "
+    "full-scene background, wide-angle medium shot with generous headroom, simple "
+    "clean sacred and architectural shapes, no missing heads, no incomplete bodies, "
+    "no random crowns, no 3D render, no photorealism, no text, no watermark"
 )
 
 
@@ -55,7 +72,9 @@ class Settings(BaseSettings):
         piper_model: Modelo ONNX opcional de Piper.
         animator_timeout: Timeout máximo de una animación en segundos.
         ffmpeg_timeout: Timeout máximo de un render FFmpeg en segundos.
-        neurons_per_image: Coste estimado de una imagen FLUX.1 Schnell.
+        cloudflare_steps: Pasos de inferencia de FLUX.1 Schnell (4 por defecto).
+        neurons_per_image: Coste real de una imagen FLUX.1 Schnell. Se deriva
+            automáticamente de ``cloudflare_steps``.
         daily_neuron_limit: Límite gratuito diario de Cloudflare.
         max_retries: Reintentos de proveedores HTTP.
         retry_base_delay: Base del backoff exponencial en segundos.
@@ -106,7 +125,7 @@ class Settings(BaseSettings):
     animator_quality: str = "medium"
 
     cloudflare_steps: int = 4
-    neurons_per_image: int = 58
+    neurons_per_image: int = 173
     daily_neuron_limit: int = 10_000
     max_retries: int = 3
     retry_base_delay: float = 1.0
@@ -146,6 +165,13 @@ class Settings(BaseSettings):
         if not 0.0 <= value <= 1.0:
             raise ValueError("music_volume debe estar entre 0 y 1")
         return value
+
+    @model_validator(mode="after")
+    def _derive_neuron_cost(self) -> "Settings":
+        """Mantiene ``neurons_per_image`` sincronizado con los pasos reales."""
+
+        self.neurons_per_image = neurons_for_steps(self.cloudflare_steps)
+        return self
 
     @property
     def resolved_database_url(self) -> str:

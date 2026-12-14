@@ -29,7 +29,7 @@ def _config(**overrides: object) -> EffectiveConfig:
         "piper_model": "",
         "piper_available": False,
         "cloudflare_steps": 4,
-        "neurons_per_image": 58,
+        "neurons_per_image": 173,
         "max_retries": 3,
         "retry_base_delay": 0.0,
     }
@@ -60,7 +60,7 @@ def test_cloudflare_with_credentials_keeps_pollinations_fallback() -> None:
     )
 
     assert isinstance(provider, CloudflareImageProvider)
-    assert provider.neuron_cost == 58
+    assert provider.neuron_cost == 173
 
 
 def test_pollinations_primary_keeps_cloudflare_as_backup() -> None:

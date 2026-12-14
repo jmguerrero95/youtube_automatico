@@ -18,7 +18,35 @@ TEXTO: Y la tierra estaba desordenada y vacía.
     assert parsed.scenes[0].prompt.startswith("A classical shepherd")
     assert parsed.scenes[1].prompt  # fallback generado
     assert "desordenada" in parsed.scenes[1].text
-    assert parsed.estimated_neurons == 2 * 58
+    assert parsed.estimated_neurons == 2 * 173
+
+
+def test_prompt_survives_blank_line_before_text() -> None:
+    """Un PROMPT: separado por línea en blanco no se pierde ni cae al fallback."""
+
+    script = """
+PROMPT: A shepherd with a staff, warm pastel ligne claire colors
+
+TEXTO: El Señor es mi pastor y nada me faltará.
+"""
+    parsed = parse_script(script)
+
+    assert parsed.errors == []
+    assert len(parsed.scenes) == 1
+    scene = parsed.scenes[0]
+    assert scene.prompt == "A shepherd with a staff, warm pastel ligne claire colors"
+    assert scene.prompt != scene.text
+    assert "Classical sacred hand-drawn" not in scene.prompt
+
+
+def test_fallback_prompt_uses_full_scene_colorful_background() -> None:
+    """El fallback ya no pide fondo blanco y describe una escena colorida."""
+
+    parsed = parse_script("TEXTO: Una escena bíblica sin prompt explícito.")
+    prompt = parsed.scenes[0].prompt
+    assert "white background" not in prompt
+    assert "full-scene" in prompt
+    assert "ligne claire" in prompt
 
 
 def test_chapter_quote_and_short_tags() -> None:
@@ -50,7 +78,7 @@ TEXTO: El salmo nos recuerda que nunca caminamos solos.
     assert parsed.scenes[2].chapter_title is None
     assert parsed.short_scene_count == 1
     assert parsed.quote_scene_count == 2
-    assert parsed.estimated_neurons == 58
+    assert parsed.estimated_neurons == 173
     assert len(parsed.chapters) == 2
 
 
@@ -105,7 +133,7 @@ def test_duration_neurons_and_warning() -> None:
     parsed = parse_script(f"TEXTO: {long_text}")
     assert parsed.total_words == 1480
     assert parsed.estimated_duration_seconds == 600.0
-    assert parsed.estimated_neurons == 58
+    assert parsed.estimated_neurons == 173
     assert not any("9.5 minutos" in warning for warning in parsed.warnings)
 
     short = parse_script("TEXTO: Una historia muy breve.")

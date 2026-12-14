@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 
+from ..config import neurons_for_steps
 from .base import (
     ImageProviderError,
     ProviderQuotaError,
@@ -24,6 +25,17 @@ CLOUDFLARE_API = "https://api.cloudflare.com/client/v4"
 FLUX_MODEL = "@cf/black-forest-labs/flux-1-schnell"
 RETRYABLE_STATUS = {408, 425, 429, 500, 502, 503, 504}
 
+# Prompt neutralizado en inglés para reintentar falsos positivos NSFW. Evita
+# términos religiosos o modismos en español que el filtro de Cloudflare puede
+# interpretar de forma agresiva.
+SAFE_NSFW_RETRY_PROMPT = (
+    "Peaceful classical hand-drawn ligne claire storybook illustration, "
+    "gentle symbolic biblical scene with modest clothing and reverent "
+    "characters, warm pastel and earthy watercolor colors, bright airy "
+    "daylight, full-scene background, wholesome family-friendly editorial "
+    "art, clear silhouette, no text, no watermark"
+)
+
 
 class CloudflareImageProvider(ImageProvider):
     """Cliente de FLUX.1 Schnell con reintentos y control de cuota."""
@@ -36,7 +48,7 @@ class CloudflareImageProvider(ImageProvider):
         api_token: str,
         *,
         steps: int = 4,
-        neuron_cost: int = 58,
+        neuron_cost: int | None = None,
         max_retries: int = 3,
         retry_base_delay: float = 1.0,
         timeout: float = 120.0,
@@ -48,8 +60,9 @@ class CloudflareImageProvider(ImageProvider):
         Args:
             account_id: Account ID de Cloudflare.
             api_token: Token con permiso Workers AI.
-            steps: Pasos de inferencia (4 = ~58 neurons).
-            neuron_cost: Coste estimado por imagen.
+            steps: Pasos de inferencia (4 = ~173 neuronas reales).
+            neuron_cost: Coste explícito por imagen. Si se omite, se deriva de
+                ``steps`` con la fórmula real de FLUX.1 Schnell.
             max_retries: Intentos totales.
             retry_base_delay: Base de backoff exponencial.
             timeout: Timeout HTTP.
@@ -60,7 +73,9 @@ class CloudflareImageProvider(ImageProvider):
         self.account_id = account_id.strip()
         self.api_token = api_token.strip()
         self.steps = steps
-        self.neuron_cost = neuron_cost
+        self.neuron_cost = (
+            neurons_for_steps(steps) if neuron_cost is None else neuron_cost
+        )
         self.max_retries = max_retries
         self.retry_base_delay = retry_base_delay
         self.timeout = timeout
@@ -94,8 +109,18 @@ class CloudflareImageProvider(ImageProvider):
                 "Cloudflare requiere CF_ACCOUNT_ID y CF_API_TOKEN."
             )
 
+    @staticmethod
+    def _neutralize_prompt(_prompt: str) -> str:
+        """Devuelve un prompt visual seguro sin texto en español."""
+
+        return SAFE_NSFW_RETRY_PROMPT
+
     async def generate(self, prompt: str) -> bytes:
         """Genera una imagen FLUX.1 Schnell.
+
+        Si Cloudflare rechaza el prompt con HTTP 400/NSFW (falso positivo
+        frecuente con textos religiosos o en español), reintenta una sola vez
+        con un prompt visual neutro en inglés antes de propagar el error.
 
         Args:
             prompt: Prompt visual completo.
@@ -114,7 +139,11 @@ class CloudflareImageProvider(ImageProvider):
             raise ImageProviderError("El prompt de imagen está vacío")
         client = self._get_client()
         last_error = "error desconocido"
-        for attempt in range(1, self.max_retries + 1):
+        request_prompt = prompt
+        nsfw_retry_used = False
+        attempt = 0
+        while attempt < self.max_retries:
+            attempt += 1
             try:
                 response = await client.post(
                     self._endpoint(),
@@ -122,7 +151,7 @@ class CloudflareImageProvider(ImageProvider):
                         "Authorization": f"Bearer {self.api_token}",
                         "Content-Type": "application/json",
                     },
-                    json={"prompt": prompt, "steps": self.steps},
+                    json={"prompt": request_prompt, "steps": self.steps},
                 )
             except httpx.RequestError as exc:
                 last_error = f"error de red: {exc}"
@@ -132,6 +161,19 @@ class CloudflareImageProvider(ImageProvider):
                 last_error = self._describe_error(response)
                 if response.status_code == 429:
                     last_error = f"cuota agotada o rate limit: {last_error}"
+                if (
+                    response.status_code == 400
+                    and "nsfw" in last_error.lower()
+                    and not nsfw_retry_used
+                ):
+                    nsfw_retry_used = True
+                    request_prompt = self._neutralize_prompt(prompt)
+                    logger.warning(
+                        "Cloudflare bloqueó el prompt por NSFW (posible falso "
+                        "positivo); reintentando una vez con prompt seguro"
+                    )
+                    attempt -= 1  # el reintento NSFW no consume el presupuesto
+                    continue
                 if response.status_code not in RETRYABLE_STATUS:
                     raise ImageProviderError(
                         f"Cloudflare devolvió HTTP {response.status_code}: {last_error}"

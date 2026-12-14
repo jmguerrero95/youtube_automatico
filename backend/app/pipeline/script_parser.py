@@ -181,7 +181,9 @@ def _fallback_prompt(text: str) -> str:
         snippet = "a sacred biblical scene"
     return (
         "Classical sacred hand-drawn ink illustration representing "
-        f"{snippet}. Symbolic, reverent, clear silhouette, white background."
+        f"{snippet}. Symbolic, reverent, clear silhouette, full-scene "
+        "colorful ligne claire background with warm pastel and earthy "
+        "watercolor tones, bright airy daylight, no text."
     )
 
 
@@ -237,7 +239,7 @@ def parse_script(
     *,
     words_per_minute: int = 148,
     quote_duration: float = 4.5,
-    neurons_per_image: int = 58,
+    neurons_per_image: int = 173,
     minimum_duration: float = 570.0,
 ) -> ParsedScript:
     """Parsea un guion y calcula todas las métricas de producción.
@@ -261,6 +263,7 @@ def parse_script(
 
     blocks = [block for block in re.split(r"\n\s*\n", normalized) if block.strip()]
     pending_chapter: str | None = None
+    pending_prompt: str | None = None
     in_short = False
 
     for block in blocks:
@@ -318,7 +321,7 @@ def parse_script(
                 index=len(result.scenes) + 1,
                 kind="normal",
                 text=scene_text,
-                prompt=prompt or _fallback_prompt(scene_text),
+                prompt=prompt or pending_prompt or _fallback_prompt(scene_text),
                 chapter_title=chapter_title,
                 is_short=in_short,
             )
@@ -327,8 +330,11 @@ def parse_script(
                     Chapter(title=chapter_title, scene_index=scene.index)
                 )
             pending_chapter = None
+            pending_prompt = None
             result.scenes.append(scene)
         else:
+            if prompt:
+                pending_prompt = prompt
             if chapter_in_block:
                 pending_chapter = chapter_in_block
 

@@ -5,8 +5,12 @@ Implementa dos fases durante ``draw_duration`` (85 % del audio):
 1. **Fase de contornos** (60 %): trazado acumulativo de los bordes reales de la
    ilustración con OpenCV. La tinta se dibuja permanentemente sobre un lienzo
    blanco y la mano sigue el último punto trazado.
-2. **Fase de color** (40 %): revelado vectorizado del color original mediante
-   una máscara diagonal suave, sin bucles por fila en Python.
+2. **Fase de color** (40 %): revelado vectorizado del color original con un
+   frente orgánico (zonas, radial, pinceladas horizontales o simultáneo) y ruido
+   suave de baja frecuencia, sin bucles por fila en Python.
+
+Cada cinco escenas se intercala un respiro ``ambient_wash``: revelado de color
+sin mano y micro-zoom Ken Burns (1.00 → 1.035).
 
 El último 15 % del audio muestra la escena completa: la mano se desliza fuera
 de cámara por la esquina inferior derecha durante los primeros 0.35 s y el resto
@@ -16,9 +20,9 @@ El motor envía cada frame directamente por ``stdin`` a ``ffmpeg`` en rawvideo
 para consumir poca RAM y evitar acumular fotogramas en memoria.
 
 El asset ``drawing_hand.png`` vive en ``backend/app/assets/`` y representa una
-mano sosteniendo un estilógrafo fino. La punta del lápiz está registrada en la
-constante :data:`HAND_TIP_OFFSET`, que permite alinearla exactamente sobre el
-punto que se está dibujando.
+mano ilustrada sosteniendo un estilógrafo. La punta de la pluma está registrada
+en la constante :data:`HAND_TIP_OFFSET`, que permite alinearla exactamente sobre
+el punto que se está dibujando.
 """
 
 from __future__ import annotations
@@ -39,8 +43,8 @@ logger = logging.getLogger(__name__)
 
 HAND_ASSET_PATH = Path(__file__).resolve().parent.parent / "assets" / "drawing_hand.png"
 
-# Coordenada exacta de la punta del lápiz dentro del sprite 512x512.
-HAND_TIP_OFFSET = (12, 12)
+# Coordenada exacta de la punta de la pluma dentro del sprite 512x512.
+HAND_TIP_OFFSET = (59, 126)
 
 # Proporción del sprite respecto al ancho del lienzo.
 HAND_WIDTH_RATIO_LANDSCAPE = 0.22
@@ -48,6 +52,10 @@ HAND_WIDTH_RATIO_PORTRAIT = 0.32
 
 # Tinta marrón oscura usada para el trazado de contornos.
 INK_COLOR = (45, 35, 28)
+
+# Modos de revelado orgánico. Se rotan de forma determinista con scene_index.
+ANIMATION_MODES = ("zones", "radial", "horizontal_brush", "simultaneous")
+AMBIENT_MODE = "ambient_wash"
 
 
 class AnimatorError(RuntimeError):
@@ -63,7 +71,8 @@ class DrawingHandAnimator:
        ilustración con OpenCV y se dibujan progresivamente sobre un lienzo
        blanco. La punta del lápiz (asset ``drawing_hand.png``) sigue cada trazo.
     2. **Fase de color** (40 % del tiempo): se revela el color completo de la
-       ilustración original mediante un frente diagonal suave guiado por la mano.
+       ilustración con un frente orgánico que depende de ``scene_index``
+       (``zones``, ``radial``, ``horizontal_brush`` o ``simultaneous``).
 
     Después de ``draw_duration``, los últimos ``15 %`` del audio muestran la
     ilustración completa y la mano se desliza fuera de cámara por la esquina
@@ -177,18 +186,8 @@ class DrawingHandAnimator:
         tip_x = int(round(HAND_TIP_OFFSET[0] * scale))
         tip_y = int(round(HAND_TIP_OFFSET[1] * scale))
 
-        # LANCZOS puede dejar un halo casi transparente por encima/izquierda de
-        # la punta. Lo eliminamos para que el píxel registrado sea exactamente
-        # el extremo superior izquierdo del sprite y la punta coincida con el
-        # punto del trazo.
-        if 0 <= tip_y < target_height:
-            resized[:tip_y, :, 3] = 0
-        if 0 <= tip_x < target_width:
-            resized[:, :tip_x, 3] = 0
-        if 0 <= tip_y < target_height and 0 <= tip_x < target_width:
-            resized[tip_y, tip_x, :3] = (48, 45, 43)
-            resized[tip_y, tip_x, 3] = 255
-
+        # La mano natural tiene dedos y dorso por encima/izquierda de la punta:
+        # no recortamos alpha ni forzamos píxeles, solo registramos la punta.
         return resized, (tip_x, tip_y)
 
     @staticmethod
@@ -201,7 +200,7 @@ class DrawingHandAnimator:
 
         gray = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2GRAY)
         blurred = cv2.GaussianBlur(gray, (3, 3), 0)
-        return cv2.Canny(blurred, 40, 120)
+        return cv2.Canny(blurred, 30, 95)
 
     @staticmethod
     def _order_contours(
@@ -293,6 +292,292 @@ class DrawingHandAnimator:
             + region * (1.0 - alpha)
         ).astype(np.uint8)
 
+    @staticmethod
+    def animation_mode(scene_index: int) -> str:
+        """Devuelve el modo de revelado determinista para ``scene_index``.
+
+        Los cuatro modos orgánicos rotan sin repetirse dos escenas seguidas y
+        cada cinco escenas se intercala un respiro ``ambient_wash`` sin mano.
+        """
+
+        index = max(0, int(scene_index))
+        if index % 5 == 4:
+            return AMBIENT_MODE
+        return ANIMATION_MODES[index % len(ANIMATION_MODES)]
+
+    @staticmethod
+    def _organic_noise(
+        width: int,
+        height: int,
+        scene_index: int,
+        weight: float = 0.08,
+    ) -> np.ndarray:
+        """Ruido suave de baja frecuencia, determinista por escena.
+
+        Genera una matriz pequeña con una semilla derivada de ``scene_index`` y
+        la reescala con interpolación cúbica. El resultado se centra en cero y
+        se pondera (~0.08) para deformar los frentes de revelado sin romper la
+        máscara.
+        """
+
+        rng = np.random.default_rng(10_000 + int(scene_index))
+        small_h = 4 + (int(scene_index) % 3)
+        small_w = 5 + (int(scene_index) % 4)
+        small = rng.random((small_h, small_w), dtype=np.float32)
+        field = cv2.resize(
+            small,
+            (width, height),
+            interpolation=cv2.INTER_CUBIC,
+        )
+        field = cv2.GaussianBlur(field, (0, 0), 1.5)
+        field = np.clip(field, 0.0, 1.0)
+        return ((field - 0.5) * (2.0 * weight)).astype(np.float32)
+
+    @staticmethod
+    def _reveal_mask(
+        threshold_map: np.ndarray,
+        fraction: float,
+        noise: np.ndarray,
+        *,
+        softness: float = 0.12,
+    ) -> np.ndarray:
+        """Convierte un mapa de umbrales en una máscara de revelado suave."""
+
+        if fraction <= 0.0:
+            return np.zeros_like(threshold_map, dtype=np.float32)
+        position = min(1.0, float(fraction)) * (1.0 + 2.0 * softness)
+        return np.clip(
+            (position - threshold_map + noise) / softness,
+            0.0,
+            1.0,
+        ).astype(np.float32)
+
+    @classmethod
+    def _zone_field(
+        cls,
+        illustration: np.ndarray,
+        width: int,
+        height: int,
+        scene_index: int,
+    ) -> tuple[np.ndarray, list[tuple[float, float]]]:
+        """Segmenta la ilustración en ~7 regiones orgánicas y las ordena.
+
+        Usa k-means rápido sobre una versión reducida (color + posición) y
+        ordena las regiones de fondo claro a detalles oscuros. Devuelve el mapa
+        de rangos y los centroides para que la mano recorra cada zona.
+        """
+
+        scale_w = max(24, int(width * 0.12))
+        scale_h = max(24, int(height * 0.12))
+        small = cv2.resize(
+            illustration,
+            (scale_w, scale_h),
+            interpolation=cv2.INTER_AREA,
+        )
+        ys, xs = np.mgrid[0:scale_h, 0:scale_w]
+        features = np.stack(
+            [
+                xs.astype(np.float32) / max(1, scale_w - 1),
+                ys.astype(np.float32) / max(1, scale_h - 1),
+                small[:, :, 0].astype(np.float32) / 255.0,
+                small[:, :, 1].astype(np.float32) / 255.0,
+                small[:, :, 2].astype(np.float32) / 255.0,
+            ],
+            axis=-1,
+        ).reshape(-1, 5)
+        k = int(min(7, features.shape[0]))
+        cv2.setRNGSeed(2_000 + int(scene_index))
+        criteria = (
+            cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER,
+            20,
+            1.0,
+        )
+        _, labels, _ = cv2.kmeans(
+            features,
+            k,
+            None,
+            criteria,
+            3,
+            cv2.KMEANS_PP_CENTERS,
+        )
+        labels = labels.reshape(scale_h, scale_w)
+        luminance = small.astype(np.float32).mean(axis=2)
+        means = [
+            float(luminance[labels == label].mean())
+            if np.any(labels == label)
+            else 0.0
+            for label in range(k)
+        ]
+        order = list(np.argsort(means)[::-1])  # fondo claro → detalles oscuros
+        rank_by_label = np.zeros(k, dtype=np.float32)
+        for rank, label in enumerate(order, start=0):
+            rank_by_label[label] = rank / max(1, k - 1)
+        rank_map = rank_by_label[labels]
+        rank_map = cv2.resize(
+            rank_map,
+            (width, height),
+            interpolation=cv2.INTER_CUBIC,
+        )
+        sigma = max(1.0, min(width, height) * 0.006)
+        rank_map = cv2.GaussianBlur(rank_map, (0, 0), sigma)
+        rank_map = np.clip(rank_map, 0.0, 1.0).astype(np.float32)
+
+        centroids: list[tuple[float, float]] = []
+        for label in order:
+            region_y, region_x = np.nonzero(labels == label)
+            if len(region_x) == 0:
+                continue
+            cx = float(region_x.mean()) / max(1, scale_w - 1) * (width - 1)
+            cy = float(region_y.mean()) / max(1, scale_h - 1) * (height - 1)
+            centroids.append((cx, cy))
+        return rank_map, centroids
+
+    @staticmethod
+    def _radial_field(width: int, height: int) -> np.ndarray:
+        """Distancia radial normalizada desde el centro del lienzo."""
+
+        ys = np.arange(height, dtype=np.float32)[:, None] - (height - 1) / 2.0
+        xs = np.arange(width, dtype=np.float32)[None, :] - (width - 1) / 2.0
+        distance = np.sqrt(ys * ys + xs * xs)
+        maximum = float(np.max(distance)) or 1.0
+        return (distance / maximum).astype(np.float32)
+
+    @staticmethod
+    def _horizontal_field(width: int, height: int) -> np.ndarray:
+        """Frente horizontal de arriba hacia abajo."""
+
+        row = (np.arange(height, dtype=np.float32) / max(1, height - 1))[:, None]
+        return np.repeat(row, width, axis=1).astype(np.float32)
+
+    @staticmethod
+    def _diagonal_field(width: int, height: int) -> np.ndarray:
+        """Frente diagonal suave usado por el modo simultáneo."""
+
+        ys = np.arange(height, dtype=np.float32)[:, None]
+        xs = np.arange(width, dtype=np.float32)[None, :]
+        return ((ys + xs) / float(max(1, width + height))).astype(np.float32)
+
+    @staticmethod
+    def _zone_tip(
+        centroids: list[tuple[float, float]],
+        fraction: float,
+        width: int,
+        height: int,
+    ) -> tuple[float, float]:
+        """Interpola la punta de la mano a lo largo de las zonas reveladas."""
+
+        if not centroids:
+            return width / 2.0, height / 2.0
+        count = len(centroids)
+        position = min(max(fraction, 0.0), 0.9999) * count
+        index = int(position) % count
+        next_index = (index + 1) % count
+        t = position - int(position)
+        t = t * t * (3.0 - 2.0 * t)
+        x = centroids[index][0] * (1.0 - t) + centroids[next_index][0] * t
+        y = centroids[index][1] * (1.0 - t) + centroids[next_index][1] * t
+        return x, y
+
+    @staticmethod
+    def _spiral_tip(
+        fraction: float,
+        width: int,
+        height: int,
+        *,
+        turns: float = 2.0,
+    ) -> tuple[float, float]:
+        """Espiral suave desde el centro hacia los bordes."""
+
+        radius = min(max(fraction, 0.0), 1.0) * 0.52 * min(width, height)
+        angle = fraction * turns * 2.0 * math.pi - math.pi / 2.0
+        return (
+            width / 2.0 + radius * math.cos(angle),
+            height / 2.0 + radius * math.sin(angle),
+        )
+
+    @staticmethod
+    def _brush_tip(
+        fraction: float,
+        width: int,
+        height: int,
+        *,
+        sweeps: float = 5.0,
+    ) -> tuple[float, float]:
+        """Pinceladas horizontales amplias en vaivén."""
+
+        phase = fraction * sweeps
+        triangle = 1.0 - abs((phase % 2.0) - 1.0)
+        return triangle * (width - 1), fraction * (height - 1)
+
+    @staticmethod
+    def _ken_burns(frame: np.ndarray, zoom: float) -> np.ndarray:
+        """Aplica un micro-zoom Ken Burns centrado sin deformar la imagen."""
+
+        if zoom <= 1.0001:
+            return frame.copy()
+        height, width = frame.shape[:2]
+        crop_w = max(1, int(round(width / zoom)))
+        crop_h = max(1, int(round(height / zoom)))
+        x0 = max(0, (width - crop_w) // 2)
+        y0 = max(0, (height - crop_h) // 2)
+        crop = frame[y0 : y0 + crop_h, x0 : x0 + crop_w]
+        return cv2.resize(crop, (width, height), interpolation=cv2.INTER_LANCZOS4)
+
+    @staticmethod
+    def _compose_simultaneous(
+        canvas_float: np.ndarray,
+        illustration_float: np.ndarray,
+        mask: np.ndarray,
+        ink_fade: float = 1.0,
+    ) -> np.ndarray:
+        """Coloca el color detrás de la tinta ya trazada."""
+
+        base = canvas_float * (1.0 - mask[..., None]) + illustration_float * mask[
+            ..., None
+        ]
+        ink = np.clip(
+            (255.0 - canvas_float.mean(axis=2)) / 219.0,
+            0.0,
+            1.0,
+        ) * ink_fade
+        ink = ink[..., None]
+        return (base * (1.0 - ink) + canvas_float * ink).astype(np.uint8)
+
+    def _iter_ambient_frames(
+        self,
+        illustration_resized: np.ndarray,
+        *,
+        draw_frames: int,
+        rest_frames: int,
+        width: int,
+        height: int,
+        scene_index: int,
+    ) -> Iterator[np.ndarray]:
+        """Respiro visual: color suave sin mano y micro-zoom Ken Burns."""
+
+        total_frames = max(1, draw_frames + rest_frames)
+        illustration_float = illustration_resized.astype(np.float32)
+        threshold = self._radial_field(width, height)
+        noise = self._organic_noise(width, height, scene_index)
+        for index in range(draw_frames):
+            fraction = (index + 1) / float(max(1, draw_frames))
+            mask = self._reveal_mask(
+                threshold,
+                fraction,
+                noise,
+                softness=0.18,
+            )
+            frame = (
+                255.0 * (1.0 - mask[..., None])
+                + illustration_float * mask[..., None]
+            ).astype(np.uint8)
+            zoom = 1.0 + 0.035 * ((index + 1) / total_frames)
+            yield self._ken_burns(frame, zoom)
+        for index in range(rest_frames):
+            progress = (draw_frames + index + 1) / total_frames
+            zoom = 1.0 + 0.035 * progress
+            yield self._ken_burns(illustration_resized, zoom)
+
     def _iter_frames(
         self,
         illustration_resized: np.ndarray,
@@ -305,12 +590,49 @@ class DrawingHandAnimator:
         rest_frames: int,
         width: int,
         height: int,
+        mode: str = "zones",
+        scene_index: int = 0,
     ) -> Iterator[np.ndarray]:
         """Genera los frames uno a uno, sin acumularlos en memoria."""
+
+        draw_frames = contour_frames + color_frames
+        if mode == AMBIENT_MODE:
+            yield from self._iter_ambient_frames(
+                illustration_resized,
+                draw_frames=draw_frames,
+                rest_frames=rest_frames,
+                width=width,
+                height=height,
+                scene_index=scene_index,
+            )
+            return
 
         canvas = np.full((height, width, 3), 255, dtype=np.uint8)
         last_x = float(hand_tip_offset[0])
         last_y = float(hand_tip_offset[1])
+        simultaneous = mode == "simultaneous"
+
+        threshold_map: np.ndarray | None = None
+        zone_centroids: list[tuple[float, float]] = []
+        if color_frames > 0 or (simultaneous and contour_frames > 0):
+            if mode == "zones":
+                threshold_map, zone_centroids = self._zone_field(
+                    illustration_resized,
+                    width,
+                    height,
+                    scene_index,
+                )
+            elif mode == "radial":
+                threshold_map = self._radial_field(width, height)
+            elif mode == "horizontal_brush":
+                threshold_map = self._horizontal_field(width, height)
+            else:
+                threshold_map = self._diagonal_field(width, height)
+        noise = (
+            self._organic_noise(width, height, scene_index)
+            if threshold_map is not None
+            else None
+        )
 
         # --- Fase 1: trazado acumulativo de contornos ---
         chunks = self._build_contour_chunks(edges, height, contour_frames)
@@ -332,47 +654,63 @@ class DrawingHandAnimator:
                     )
                     last_x = float(segment[-1][0])
                     last_y = float(segment[-1][1])
-            frame = canvas.copy()
+            if simultaneous and threshold_map is not None and noise is not None:
+                lag = 0.2 * contour_frames
+                span = max(1.0, contour_frames - lag)
+                fraction = min(
+                    0.6,
+                    max(0.0, (index - lag) / span) * 0.6,
+                )
+                mask = self._reveal_mask(threshold_map, fraction, noise)
+                frame = self._compose_simultaneous(
+                    canvas.astype(np.float32),
+                    illustration_resized.astype(np.float32),
+                    mask,
+                )
+            else:
+                frame = canvas.copy()
             self._overlay_hand(
                 frame, hand_asset, last_x, last_y, hand_tip_offset
             )
             yield frame
 
-        # --- Fase 2: coloreado suave vectorizado ---
-        if color_frames > 0:
-            diag = np.add.outer(
-                np.arange(height, dtype=np.float32),
-                np.arange(width, dtype=np.float32),
-            ) / float(width + height)
+        # --- Fase 2: coloreado orgánico según el modo ---
+        if color_frames > 0 and threshold_map is not None and noise is not None:
             illustration_float = illustration_resized.astype(np.float32)
             canvas_float = canvas.astype(np.float32)
-            sweeps = 4.0
+            start_fraction = 0.6 if simultaneous else 0.0
             for index in range(color_frames):
-                frac = (index + 1) / float(color_frames)
-                alpha = np.clip((frac * 1.15 - diag) / 0.12, 0.0, 1.0)[
-                    ..., None
-                ]
-                frame = (
-                    canvas_float * (1.0 - alpha) + illustration_float * alpha
-                ).astype(np.uint8)
-
-                front = frac * float(width + height)
-                x_min = max(0.0, front - height)
-                x_max = min(float(width), front)
-                if x_max <= x_min:
-                    tip_x = min(max(front / 2.0, 0.0), float(width - 1))
-                else:
-                    zigzag = abs(
-                        math.sin(
-                            index * math.pi * sweeps / float(max(1, color_frames))
-                        )
+                frac = start_fraction + (1.0 - start_fraction) * (
+                    (index + 1) / float(color_frames)
+                )
+                mask = self._reveal_mask(threshold_map, frac, noise)
+                if simultaneous:
+                    ink_fade = max(0.0, 1.0 - (index + 1) / float(color_frames))
+                    frame = self._compose_simultaneous(
+                        canvas_float,
+                        illustration_float,
+                        mask,
+                        ink_fade,
                     )
-                    tip_x = x_min + (x_max - x_min) * zigzag
-                tip_y = front - tip_x
-                last_x = tip_x
-                last_y = tip_y
+                else:
+                    frame = (
+                        canvas_float * (1.0 - mask[..., None])
+                        + illustration_float * mask[..., None]
+                    ).astype(np.uint8)
+
+                if mode == "zones":
+                    last_x, last_y = self._zone_tip(
+                        zone_centroids,
+                        frac,
+                        width,
+                        height,
+                    )
+                elif mode == "horizontal_brush":
+                    last_x, last_y = self._brush_tip(frac, width, height)
+                else:
+                    last_x, last_y = self._spiral_tip(frac, width, height)
                 self._overlay_hand(
-                    frame, hand_asset, tip_x, tip_y, hand_tip_offset
+                    frame, hand_asset, last_x, last_y, hand_tip_offset
                 )
                 yield frame
 
@@ -421,6 +759,7 @@ class DrawingHandAnimator:
         *,
         width: int = 1920,
         height: int = 1080,
+        scene_index: int = 0,
     ) -> Path:
         """Renderiza el vídeo de mano dibujando la ilustración.
 
@@ -430,6 +769,8 @@ class DrawingHandAnimator:
             output_path: MP4 de salida.
             width: Ancho final (1920 para 16:9, 1080 para 9:16).
             height: Alto final (1080 para 16:9, 1920 para 9:16).
+            scene_index: Índice de la escena; selecciona el modo orgánico de
+                revelado y el respiro visual cada cinco escenas.
 
         Returns:
             Ruta del vídeo MP4 generado.
@@ -478,6 +819,8 @@ class DrawingHandAnimator:
             rest_frames=rest_frames,
             width=width,
             height=height,
+            mode=self.animation_mode(scene_index),
+            scene_index=scene_index,
         )
 
         output_path.parent.mkdir(parents=True, exist_ok=True)

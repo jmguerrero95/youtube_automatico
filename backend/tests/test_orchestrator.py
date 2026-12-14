@@ -91,7 +91,9 @@ class FakeAnimator:
         *,
         width: int = 1920,
         height: int = 1080,
+        scene_index: int = 0,
     ) -> Path:
+        del scene_index
         self.calls += 1
         return await self._helper.render_static_card(
             image_path, duration, output_path, width=width, height=height, fade_in=0.2
@@ -226,6 +228,76 @@ async def test_full_state_machine_review_regenerate_and_resume(
     assert project.duration_seconds and project.duration_seconds > 0
     scenes = list(db.scalars(select(Scene).where(Scene.project_id == project_id)))
     assert all(scene.status == SceneStatus.RENDERED for scene in scenes)
+    db.close()
+
+
+@pytest.mark.asyncio
+async def test_valid_image_on_disk_is_never_regenerated(
+    orchestrator: tuple[Orchestrator, FakeTTS, FakeImage, FakeAnimator],
+) -> None:
+    """Un hash obsoleto no dispara Cloudflare si el PNG sigue en disco."""
+
+    instance, _tts, image, _animator = orchestrator
+    db = SessionLocal()
+    project = _create_project(db, pause=True)
+    project_id = project.id
+    db.close()
+
+    await instance.process(project_id)
+    db = SessionLocal()
+    project = db.get(Project, project_id)
+    scenes = list(
+        db.scalars(select(Scene).where(Scene.project_id == project_id))
+    )
+    assert image.calls == 2
+    scenes[0].image_hash = "hash-obsoleto"
+    project.review_approved = True
+    project.status = ProjectStatus.QUEUED
+    db.commit()
+    db.close()
+
+    await instance.process(project_id)
+    db = SessionLocal()
+    project = db.get(Project, project_id)
+    assert project is not None
+    assert project.status == ProjectStatus.COMPLETED
+    assert image.calls == 2
+    db.close()
+
+
+@pytest.mark.asyncio
+async def test_short_reuses_long_image_when_prompt_is_not_distinct(
+    orchestrator: tuple[Orchestrator, FakeTTS, FakeImage, FakeAnimator],
+) -> None:
+    """Un Short con el mismo PROMPT reutiliza la imagen sin gastar neuronas."""
+
+    instance, _tts, image, _animator = orchestrator
+    script = (
+        "PROMPT: A single candle in the dark, black ink\n"
+        "TEXTO: La luz vence a la oscuridad desde el primer instante.\n\n"
+        "[SHORT]\n"
+        "PROMPT: A single candle in the dark, black ink\n"
+        "TEXTO: Hay una promesa que ninguna noche puede apagar.\n"
+        "[/SHORT]"
+    )
+    db = SessionLocal()
+    project = _create_project(db, pause=False, generate_short=True, script=script)
+    project_id = project.id
+    db.close()
+
+    await instance.process(project_id)
+
+    db = SessionLocal()
+    project = db.get(Project, project_id)
+    assert project is not None
+    assert project.status == ProjectStatus.COMPLETED
+    assert image.calls == 1
+    scenes = list(db.scalars(select(Scene).where(Scene.project_id == project_id)))
+    short_scene = next(scene for scene in scenes if scene.is_short)
+    assert short_scene.image_16x9_path
+    assert short_scene.image_9x16_path
+    assert Path(short_scene.image_16x9_path).exists()
+    assert Path(short_scene.image_9x16_path).exists()
     db.close()
 
 

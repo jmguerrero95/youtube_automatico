@@ -23,7 +23,10 @@ from app.providers.base import (
     ProviderUnavailableError,
     TTSProvider,
 )
-from app.providers.cloudflare_provider import CloudflareImageProvider
+from app.providers.cloudflare_provider import (
+    SAFE_NSFW_RETRY_PROMPT,
+    CloudflareImageProvider,
+)
 from app.providers.edge_tts_provider import (
     EdgeTTSProvider,
     WordBoundary,
@@ -33,6 +36,7 @@ from app.providers.edge_tts_provider import (
 )
 from app.providers.piper_tts_provider import PiperTTSProvider
 from app.providers.pollinations_provider import PollinationsImageProvider
+from app.config import Settings, neurons_for_steps
 from app.services.usage_tracker import UsageTracker
 
 
@@ -99,7 +103,7 @@ async def test_cloudflare_success_and_payload() -> None:
     result = await provider.generate("sacred ink illustration")
     assert result == image
     assert generated == [1]
-    assert provider.neuron_cost == 58
+    assert provider.neuron_cost == 173
     assert calls[0]["url"].endswith(
         "/accounts/account123/ai/run/@cf/black-forest-labs/flux-1-schnell"
     )
@@ -107,6 +111,24 @@ async def test_cloudflare_success_and_payload() -> None:
     assert calls[0]["body"] == {"prompt": "sacred ink illustration", "steps": 4}
     assert "width" not in calls[0]["body"]
     await client.aclose()
+
+
+@pytest.mark.parametrize(
+    ("steps", "expected_neurons"),
+    ((4, 173), (3, 134), (2, 96)),
+)
+def test_flux_neuron_formula(steps: int, expected_neurons: int) -> None:
+    """La fórmula real de FLUX.1 Schnell (4 tiles de 512x512)."""
+
+    assert neurons_for_steps(steps) == expected_neurons
+
+
+def test_settings_derive_neuron_cost_from_steps() -> None:
+    """Settings mantiene neurons_per_image sincronizado con cloudflare_steps."""
+
+    settings = Settings()
+    assert settings.cloudflare_steps == 4
+    assert settings.neurons_per_image == 173
 
 
 @pytest.mark.asyncio
@@ -128,6 +150,69 @@ async def test_cloudflare_retries_429_then_succeeds() -> None:
     )
     assert await provider.generate("prompt") == image
     assert counter["value"] == 2
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cloudflare_nsfw_false_positive_retries_with_safe_prompt() -> None:
+    """Un 400/NSFW reintenta una vez en inglés antes de fallar."""
+
+    image = _png_bytes()
+    prompts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        prompts.append(json.loads(request.content)["prompt"])
+        if len(prompts) == 1:
+            return httpx.Response(
+                400,
+                json={"errors": [{"message": "NSFW content detected"}]},
+            )
+        return httpx.Response(
+            200,
+            json={"result": {"image": base64.b64encode(image).decode()}},
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    provider = CloudflareImageProvider(
+        "acc",
+        "tok",
+        client=client,
+        max_retries=1,
+        retry_base_delay=0,
+    )
+    result = await provider.generate("Escena religiosa con texto en español")
+    assert result == image
+    assert len(prompts) == 2
+    assert prompts[1] == SAFE_NSFW_RETRY_PROMPT
+    assert "español" not in prompts[1]
+    await client.aclose()
+
+
+@pytest.mark.asyncio
+async def test_cloudflare_nsfw_retry_happens_only_once() -> None:
+    """Si el prompt seguro también es rechazado, se marca error."""
+
+    prompts: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        prompts.append(json.loads(request.content)["prompt"])
+        return httpx.Response(
+            400,
+            json={"errors": [{"message": "NSFW content detected"}]},
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    provider = CloudflareImageProvider(
+        "acc",
+        "tok",
+        client=client,
+        max_retries=3,
+        retry_base_delay=0,
+    )
+    with pytest.raises(ImageProviderError):
+        await provider.generate("prompt con falso positivo")
+    assert len(prompts) == 2
+    assert prompts[1] == SAFE_NSFW_RETRY_PROMPT
     await client.aclose()
 
 
@@ -402,11 +487,11 @@ async def test_piper_unavailable() -> None:
 def test_usage_tracker_counts_neurons(db) -> None:
     tracker = UsageTracker.__new__(UsageTracker)
     tracker.limit = 10_000
-    tracker.cost = 58
+    tracker.cost = 173
     usage = tracker.record(db, 2)
     db.commit()
     assert usage.images_generated == 2
-    assert usage.neurons_used == 116
+    assert usage.neurons_used == 346
     data = tracker.to_dict(db)
-    assert data["images_remaining"] == (10_000 - 116) // 58
+    assert data["images_remaining"] == (10_000 - 346) // 173
     assert data["percent_used"] > 0

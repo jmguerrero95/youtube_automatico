@@ -9,7 +9,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..config import Settings
+from ..config import Settings, neurons_for_steps
 from ..models import AppSettings
 
 SETTING_KEYS = (
@@ -126,7 +126,7 @@ def load_effective_config(db: Session, settings: Settings) -> EffectiveConfig:
         piper_model=piper_model,
         piper_available=piper_available,
         cloudflare_steps=settings.cloudflare_steps,
-        neurons_per_image=settings.neurons_per_image,
+        neurons_per_image=neurons_for_steps(settings.cloudflare_steps),
         max_retries=settings.max_retries,
         retry_base_delay=settings.retry_base_delay,
     )

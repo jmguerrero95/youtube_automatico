@@ -617,6 +617,24 @@ class Orchestrator:
         scenes = self._scenes(db, project.id)
         total = max(1, len(scenes))
         failures = 0
+
+        # Imágenes ya procesadas en disco, indexadas por prompt completo. Permite
+        # reutilizar una ilustración en el Short cuando no define un PROMPT
+        # distinto, sin gastar neuronas adicionales en Cloudflare.
+        reusable_images: dict[str, Path] = {}
+        for existing_scene in scenes:
+            if existing_scene.kind != SceneKind.NORMAL:
+                continue
+            existing_path = existing_scene.image_16x9_path
+            if not existing_path:
+                continue
+            existing_file = Path(existing_path)
+            if existing_file.exists() and existing_file.stat().st_size > 0:
+                existing_prompt = self._full_image_prompt(
+                    project, existing_scene, config
+                )
+                reusable_images.setdefault(existing_prompt, existing_file)
+
         for position, scene in enumerate(scenes, start=1):
             self._check_control(db, project)
             key = self._image_key(project, scene, config, deps.image)
@@ -670,21 +688,116 @@ class Orchestrator:
                     db.commit()
             else:
                 wants_short = scene.is_short and project.generate_short
-                cache_ok = (
-                    scene.image_hash == key
-                    and image_16x9.exists()
-                    and image_16x9.stat().st_size > 0
-                    and (not wants_short or (image_9x16.exists() and image_9x16.stat().st_size > 0))
+                has_16x9 = image_16x9.exists() and image_16x9.stat().st_size > 0
+                has_9x16 = image_9x16.exists() and image_9x16.stat().st_size > 0
+                stored_16x9 = (
+                    Path(scene.image_16x9_path) if scene.image_16x9_path else None
                 )
-                if cache_ok:
+                stored_9x16 = (
+                    Path(scene.image_9x16_path) if scene.image_9x16_path else None
+                )
+                disk_16x9 = (
+                    image_16x9
+                    if has_16x9
+                    else (
+                        stored_16x9
+                        if stored_16x9
+                        and stored_16x9.exists()
+                        and stored_16x9.stat().st_size > 0
+                        else None
+                    )
+                )
+                disk_9x16 = (
+                    image_9x16
+                    if has_9x16
+                    else (
+                        stored_9x16
+                        if stored_9x16
+                        and stored_9x16.exists()
+                        and stored_9x16.stat().st_size > 0
+                        else None
+                    )
+                )
+                # Si el archivo ya existe en disco, se reutiliza aunque el hash
+                # haya cambiado (re-render o reintento): nunca se vuelve a
+                # llamar a Cloudflare por una escena que ya tiene imagen válida.
+                cache_ok = disk_16x9 is not None and (
+                    not wants_short or disk_9x16 is not None
+                )
+                prompt = self._full_image_prompt(project, scene, config)
+                if cache_ok and disk_16x9 is not None:
+                    scene.image_16x9_path = str(disk_16x9)
+                    scene.image_9x16_path = (
+                        str(disk_9x16) if wants_short and disk_9x16 else None
+                    )
+                    scene.image_hash = key
+                    scene.status = SceneStatus.IMAGE_READY
+                    scene.error_message = None
+                    db.add(scene)
+                    db.commit()
+                    reusable_images.setdefault(prompt, disk_16x9)
                     await self._log(
                         project.id,
                         f"Escena {scene.index:02d}: imagen en caché",
                         scene=scene.index,
                     )
                 else:
-                    prompt = self._full_image_prompt(project, scene, config)
+                    reused_source = (
+                        reusable_images.get(prompt)
+                        if scene.is_short and wants_short
+                        else None
+                    )
                     try:
+                        if reused_source is not None and reused_source.exists():
+                            if not has_16x9:
+                                image_16x9.parent.mkdir(
+                                    parents=True, exist_ok=True
+                                )
+                                await asyncio.to_thread(
+                                    shutil.copyfile,
+                                    reused_source,
+                                    image_16x9,
+                                )
+
+                            def _write_vertical() -> None:
+                                from PIL import Image
+
+                                image_9x16.parent.mkdir(
+                                    parents=True, exist_ok=True
+                                )
+                                with Image.open(reused_source) as source_image:
+                                    canvas = image_processor.fit_on_canvas(
+                                        source_image,
+                                        (1080, 1920),
+                                    )
+                                    canvas.save(image_9x16, "PNG", optimize=True)
+
+                            if not has_9x16:
+                                await asyncio.to_thread(_write_vertical)
+                            scene.image_16x9_path = str(image_16x9)
+                            scene.image_9x16_path = str(image_9x16)
+                            scene.image_hash = key
+                            scene.status = SceneStatus.IMAGE_READY
+                            scene.error_message = None
+                            self._invalidate_animation(scene)
+                            db.add(scene)
+                            db.commit()
+                            reusable_images.setdefault(prompt, image_16x9)
+                            await self._log(
+                                project.id,
+                                f"Escena {scene.index:02d}: imagen del Short "
+                                "reutilizada del vídeo largo (0 neuronas)",
+                                scene=scene.index,
+                            )
+                            progress = 26 + 18 * position / total
+                            await self._progress(
+                                db,
+                                project,
+                                stage=f"Ilustración {position}/{total}",
+                                progress=progress,
+                            )
+                            continue
+
                         if requires_quota_precheck(deps.image):
                             self.usage.assert_available(db)
                             db.commit()
@@ -716,6 +829,7 @@ class Orchestrator:
                         self._invalidate_animation(scene)
                         db.add(scene)
                         db.commit()
+                        reusable_images.setdefault(prompt, image_16x9)
                         await self._log(
                             project.id,
                             f"Escena {scene.index:02d}: imagen lista",
@@ -872,6 +986,7 @@ class Orchestrator:
                         animation,
                         width=1920,
                         height=1080,
+                        scene_index=scene.index,
                     )
                 scene.animation_path = str(animation)
                 db.add(scene)
@@ -1042,6 +1157,7 @@ class Orchestrator:
                         animation,
                         width=1080,
                         height=1920,
+                        scene_index=scene.index,
                     )
                 scene.short_animation_path = str(animation)
                 db.add(scene)
@@ -1161,6 +1277,16 @@ class Orchestrator:
             if prompt is not None:
                 scene.prompt = prompt.strip()
                 scene.image_hash = ""
+                for attribute in (
+                    "raw_image_path",
+                    "image_16x9_path",
+                    "image_9x16_path",
+                ):
+                    value = getattr(scene, attribute)
+                    if value:
+                        Path(value).unlink(missing_ok=True)
+                    setattr(scene, attribute, None)
+                self._invalidate_animation(scene)
             if text is not None:
                 scene.text = text.strip()
                 scene.audio_hash = ""

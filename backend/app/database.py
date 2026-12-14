@@ -7,11 +7,11 @@ from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from sqlalchemy import event, create_engine
+from sqlalchemy import event, create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from .config import get_settings
+from .config import get_settings, neurons_for_steps
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -68,7 +68,52 @@ def init_db() -> None:
 
     settings.ensure_directories()
     Base.metadata.create_all(bind=engine)
+    _migrate_legacy_neuron_defaults()
     logger.info("Base de datos inicializada: %s", engine.url)
+
+
+def _migrate_legacy_neuron_defaults() -> None:
+    """Actualiza defaults antiguos sin tocar secretos ni proyectos.
+
+    Versiones anteriores guardaban ``cloudflare_steps=3``/``4``,
+    ``neurons_per_image=134``/``58`` y un estilo visual previo. La calidad
+    nativa de FLUX.1 Schnell usa 4 pasos y 173 neuronas por imagen 1024x1024.
+    """
+
+    legacy_visual_style = (
+        "clean 2D European ligne claire storybook illustration, crisp thin "
+        "dark-brown ink outlines, flat warm pastel and earthy watercolor colors, "
+        "bright airy daylight lighting, subtle cel-shading, warm cream and "
+        "neutral white interior tones, wide horizontal composition centered with "
+        "breathing room top and bottom, full-scene background, modern friendly "
+        "editorial art style, no 3D render, no photorealism, no dark moody "
+        "shadows, no text, no watermark"
+    )
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text(
+                    "UPDATE app_settings SET value = :new "
+                    "WHERE key = 'cloudflare_steps' AND value IN ('3', '4')"
+                ),
+                {"new": str(settings.cloudflare_steps)},
+            )
+            connection.execute(
+                text(
+                    "UPDATE app_settings SET value = :new "
+                    "WHERE key = 'neurons_per_image' AND value IN ('58', '134')"
+                ),
+                {"new": str(neurons_for_steps(settings.cloudflare_steps))},
+            )
+            connection.execute(
+                text(
+                    "UPDATE app_settings SET value = :new "
+                    "WHERE key = 'visual_style' AND value = :legacy"
+                ),
+                {"new": settings.visual_style, "legacy": legacy_visual_style},
+            )
+    except Exception:  # pragma: no cover - migración best effort
+        logger.exception("No se pudieron migrar los defaults antiguos")
 
 
 def get_db() -> Generator[Session, None, None]:

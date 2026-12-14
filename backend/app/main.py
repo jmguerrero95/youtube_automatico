@@ -38,6 +38,10 @@ def _configure_logging(settings: Settings) -> None:
         format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
         stream=sys.stdout,
     )
+    # Las URLs de Cloudflare contienen el Account ID. No registramos las
+    # peticiones HTTP para evitar filtrar credenciales en los logs.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 @asynccontextmanager

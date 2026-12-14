@@ -163,6 +163,7 @@ def process_scene_image(
         source,
         (width, height),
         method=Image.Resampling.LANCZOS,
+        centering=(0.5, 0.35),
     )
     canvas_16x9.save(output_16x9, format="PNG", optimize=True)
     vertical: Path | None = None

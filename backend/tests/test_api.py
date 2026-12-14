@@ -46,7 +46,7 @@ def test_validate_and_voices(client: TestClient) -> None:
     assert response.status_code == 200
     validation = response.json()
     assert validation["scenes"] == 2
-    assert validation["estimated_neurons"] == 116
+    assert validation["estimated_neurons"] == 346
     assert validation["chapters"][0]["title"] == "La esperanza"
     assert any("9.5 minutos" in warning for warning in validation["warnings"])
     voices = client.get("/api/settings/voices")
@@ -212,7 +212,7 @@ def test_settings_mask_update_usage(client: TestClient) -> None:
     usage = client.get("/api/settings/usage")
     assert usage.status_code == 200
     assert usage.json()["neuron_limit"] == 10_000
-    assert usage.json()["images_remaining"] == 172
+    assert usage.json()["images_remaining"] == 57
 
     edge_test = client.post("/api/settings/test/cloudflare")
     assert edge_test.status_code == 200

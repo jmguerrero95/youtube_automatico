@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 from PIL import Image
 
 from app.pipeline.animator import (
+    AMBIENT_MODE,
+    ANIMATION_MODES,
     HAND_ASSET_PATH,
     HAND_TIP_OFFSET,
     HAND_WIDTH_RATIO_LANDSCAPE,
@@ -25,12 +28,123 @@ async def test_draw_duration_is_85_percent() -> None:
 
 
 def test_hand_asset_contract() -> None:
-    """El sprite es 512x512 RGBA y su punta está registrada arriba a la izquierda."""
+    """La nueva mano es 512x512 RGBA y su punta está en (59, 126)."""
     asset = Image.open(HAND_ASSET_PATH).convert("RGBA")
+    assert HAND_TIP_OFFSET == (59, 126)
     assert asset.size == (512, 512)
-    assert asset.getpixel((0, 0))[3] == 0
-    assert asset.getpixel(HAND_TIP_OFFSET)[3] == 255
-    assert asset.getbbox() == (HAND_TIP_OFFSET[0], HAND_TIP_OFFSET[1], 512, 512)
+    assert asset.getpixel(HAND_TIP_OFFSET)[3] > 0
+    alpha = np.array(asset)[:, :, 3]
+    # El dedo y el dorso suben por encima/izquierda de la punta: el asset
+    # conserva ese contenido y no se recorta en y=126 ni x=59.
+    assert np.any(alpha[: HAND_TIP_OFFSET[1], :] > 10)
+    assert np.any(alpha[:, : HAND_TIP_OFFSET[0]] > 10)
+
+
+def test_prepare_hand_asset_keeps_content_above_and_left_of_tip() -> None:
+    """_prepare_hand_asset no borra alpha por encima ni a la izquierda."""
+
+    asset = np.zeros((512, 512, 4), dtype=np.uint8)
+    asset[95:126, 40:80] = (20, 30, 40, 255)
+    asset[126, 59] = (40, 35, 30, 255)
+
+    resized, tip_offset = DrawingHandAnimator._prepare_hand_asset(
+        asset, 1920, 1080
+    )
+    assert resized is not None
+    tip_x, tip_y = tip_offset
+    assert tip_x > 0 and tip_y > 0
+    assert resized[:tip_y, :, 3].max() > 0
+    assert resized[:, :tip_x, 3].max() > 0
+
+
+def test_animation_modes_are_deterministic_and_never_repeat_consecutively() -> None:
+    """Los modos rotan por escena y el respiro aparece cada cinco escenas."""
+
+    modes = [DrawingHandAnimator.animation_mode(index) for index in range(20)]
+    assert modes[:4] == list(ANIMATION_MODES)
+    assert modes[4] == AMBIENT_MODE
+    assert modes[9] == AMBIENT_MODE
+    assert all(left != right for left, right in zip(modes, modes[1:]))
+    assert modes == [
+        DrawingHandAnimator.animation_mode(index) for index in range(20)
+    ]
+
+
+def test_organic_noise_is_deterministic_and_bounded() -> None:
+    """El ruido de baja frecuencia depende de scene_index y pesa ~0.08."""
+
+    first = DrawingHandAnimator._organic_noise(160, 90, 7)
+    second = DrawingHandAnimator._organic_noise(160, 90, 7)
+    other = DrawingHandAnimator._organic_noise(160, 90, 8)
+    assert first.shape == (90, 160)
+    assert np.array_equal(first, second)
+    assert not np.array_equal(first, other)
+    assert float(np.abs(first).max()) <= 0.080001
+
+
+def test_extract_edges_uses_soft_canny_thresholds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Canny usa (30, 95) para conservar contornos suaves de rostros."""
+
+    captured: dict[str, int] = {}
+
+    def fake_canny(_image: np.ndarray, low: int, high: int) -> np.ndarray:
+        captured["low"] = low
+        captured["high"] = high
+        return np.zeros((10, 10), dtype=np.uint8)
+
+    monkeypatch.setattr(cv2, "Canny", fake_canny)
+    edges = DrawingHandAnimator._extract_edges(
+        np.zeros((10, 10, 3), dtype=np.uint8)
+    )
+    assert edges.shape == (10, 10)
+    assert captured == {"low": 30, "high": 95}
+
+
+@pytest.mark.parametrize("mode", [*ANIMATION_MODES, AMBIENT_MODE])
+def test_every_animation_mode_reveals_full_illustration(mode: str) -> None:
+    """Al terminar el dibujo no quedan huecos blancos en ningún modo."""
+
+    width, height = 64, 48
+    illustration = np.full((height, width, 3), (18, 92, 154), dtype=np.uint8)
+    edges = np.zeros((height, width), dtype=np.uint8)
+    contour_frames = 4
+    color_frames = 6
+    rest_frames = 4
+    draw_frames = contour_frames + color_frames
+    animator = DrawingHandAnimator(fps=30)
+    scene_index = 4 if mode == AMBIENT_MODE else 1
+
+    frames = list(
+        animator._iter_frames(
+            illustration,
+            edges,
+            None,
+            hand_tip_offset=(0, 0),
+            contour_frames=contour_frames,
+            color_frames=color_frames,
+            rest_frames=rest_frames,
+            width=width,
+            height=height,
+            mode=mode,
+            scene_index=scene_index,
+        )
+    )
+
+    # El último frame de draw_frames debe tener color en el 100 % de los píxeles.
+    last_draw = frames[draw_frames - 1]
+    assert not np.any(np.all(last_draw >= 250, axis=2))
+
+    # La fase de reposo también queda completamente cubierta.
+    last_frame = frames[-1]
+    assert not np.any(np.all(last_frame >= 250, axis=2))
+    if mode == AMBIENT_MODE:
+        expected = DrawingHandAnimator._ken_burns(illustration, 1.035)
+        assert np.array_equal(last_frame, expected)
+    else:
+        assert np.array_equal(last_frame, illustration)
+
 
 
 @pytest.mark.parametrize(
@@ -63,11 +177,11 @@ def test_hand_scales_proportionally_and_tip_matches_offset(
     assert resized.shape[0] == expected_width
     assert tip_offset == expected_tip
     assert DrawingHandAnimator.hand_width_ratio(width, height) == ratio
-    assert resized[tip_offset[1], tip_offset[0], 3] == 255
 
-    # La punta escalada sigue siendo el extremo superior izquierdo del sprite.
-    alpha_rows, alpha_cols = np.nonzero(resized[:, :, 3])
-    assert (int(alpha_cols.min()), int(alpha_rows.min())) == tip_offset
+    # El asset conserva el dedo/dorso por encima y a la izquierda de la punta.
+    alpha_rows, alpha_cols = np.nonzero(resized[:, :, 3] > 10)
+    assert int(alpha_rows.min()) <= tip_offset[1]
+    assert int(alpha_cols.min()) <= tip_offset[0]
 
 
 def test_overlay_hand_places_tip_exactly_on_stroke_point() -> None:
