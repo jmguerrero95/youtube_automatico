@@ -760,15 +760,16 @@ class Orchestrator:
                                 )
 
                             def _write_vertical() -> None:
-                                from PIL import Image
+                                from PIL import Image, ImageOps
 
                                 image_9x16.parent.mkdir(
                                     parents=True, exist_ok=True
                                 )
                                 with Image.open(reused_source) as source_image:
-                                    canvas = image_processor.fit_on_canvas(
-                                        source_image,
+                                    canvas = ImageOps.fit(
+                                        source_image.convert("RGB"),
                                         (1080, 1920),
+                                        method=Image.Resampling.LANCZOS,
                                     )
                                     canvas.save(image_9x16, "PNG", optimize=True)
 

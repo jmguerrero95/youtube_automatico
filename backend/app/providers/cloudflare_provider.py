@@ -25,17 +25,6 @@ CLOUDFLARE_API = "https://api.cloudflare.com/client/v4"
 FLUX_MODEL = "@cf/black-forest-labs/flux-1-schnell"
 RETRYABLE_STATUS = {408, 425, 429, 500, 502, 503, 504}
 
-# Prompt neutralizado en inglés para reintentar falsos positivos NSFW. Evita
-# términos religiosos o modismos en español que el filtro de Cloudflare puede
-# interpretar de forma agresiva.
-SAFE_NSFW_RETRY_PROMPT = (
-    "Peaceful classical hand-drawn ligne claire storybook illustration, "
-    "gentle symbolic biblical scene with modest clothing and reverent "
-    "characters, warm pastel and earthy watercolor colors, bright airy "
-    "daylight, full-scene background, wholesome family-friendly editorial "
-    "art, clear silhouette, no text, no watermark"
-)
-
 
 class CloudflareImageProvider(ImageProvider):
     """Cliente de FLUX.1 Schnell con reintentos y control de cuota."""
@@ -110,17 +99,18 @@ class CloudflareImageProvider(ImageProvider):
             )
 
     @staticmethod
-    def _neutralize_prompt(_prompt: str) -> str:
-        """Devuelve un prompt visual seguro sin texto en español."""
+    def _is_nsfw_rejection(status_code: int, detail: str) -> bool:
+        """Detecta un falso positivo NSFW en la respuesta de Cloudflare."""
 
-        return SAFE_NSFW_RETRY_PROMPT
+        return status_code == 400 and "nsfw" in detail.lower()
 
     async def generate(self, prompt: str) -> bytes:
         """Genera una imagen FLUX.1 Schnell.
 
         Si Cloudflare rechaza el prompt con HTTP 400/NSFW (falso positivo
-        frecuente con textos religiosos o en español), reintenta una sola vez
-        con un prompt visual neutro en inglés antes de propagar el error.
+        frecuente con escenas religiosas o textos en español), no se reintenta
+        con un prompt genérico: se devuelve un error claro para que el usuario
+        ajuste esa escena concreta sin gastar cuota en una imagen sin relación.
 
         Args:
             prompt: Prompt visual completo.
@@ -131,7 +121,8 @@ class CloudflareImageProvider(ImageProvider):
         Raises:
             ProviderUnavailableError: Si faltan credenciales.
             ProviderQuotaError: Si Cloudflare responde 429 tras reintentos.
-            ImageProviderError: Ante respuestas inválidas o errores persistentes.
+            ImageProviderError: Ante respuestas inválidas, falsos positivos
+                NSFW o errores persistentes.
         """
 
         self._validate_config()
@@ -139,8 +130,6 @@ class CloudflareImageProvider(ImageProvider):
             raise ImageProviderError("El prompt de imagen está vacío")
         client = self._get_client()
         last_error = "error desconocido"
-        request_prompt = prompt
-        nsfw_retry_used = False
         attempt = 0
         while attempt < self.max_retries:
             attempt += 1
@@ -151,7 +140,7 @@ class CloudflareImageProvider(ImageProvider):
                         "Authorization": f"Bearer {self.api_token}",
                         "Content-Type": "application/json",
                     },
-                    json={"prompt": request_prompt, "steps": self.steps},
+                    json={"prompt": prompt, "steps": self.steps},
                 )
             except httpx.RequestError as exc:
                 last_error = f"error de red: {exc}"
@@ -161,19 +150,16 @@ class CloudflareImageProvider(ImageProvider):
                 last_error = self._describe_error(response)
                 if response.status_code == 429:
                     last_error = f"cuota agotada o rate limit: {last_error}"
-                if (
-                    response.status_code == 400
-                    and "nsfw" in last_error.lower()
-                    and not nsfw_retry_used
-                ):
-                    nsfw_retry_used = True
-                    request_prompt = self._neutralize_prompt(prompt)
+                if self._is_nsfw_rejection(response.status_code, last_error):
                     logger.warning(
-                        "Cloudflare bloqueó el prompt por NSFW (posible falso "
-                        "positivo); reintentando una vez con prompt seguro"
+                        "Cloudflare bloqueó la escena por NSFW (posible falso "
+                        "positivo); no se reintenta para no gastar cuota"
                     )
-                    attempt -= 1  # el reintento NSFW no consume el presupuesto
-                    continue
+                    raise ImageProviderError(
+                        "Cloudflare marcó la escena como NSFW (posible falso "
+                        f"positivo): {last_error}. Ajusta el prompt de esta "
+                        "escena; no se reintentó para no gastar cuota."
+                    )
                 if response.status_code not in RETRYABLE_STATUS:
                     raise ImageProviderError(
                         f"Cloudflare devolvió HTTP {response.status_code}: {last_error}"

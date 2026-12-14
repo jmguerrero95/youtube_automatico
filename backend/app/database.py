@@ -11,7 +11,7 @@ from sqlalchemy import event, create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from .config import get_settings, neurons_for_steps
+from .config import DEFAULT_VISUAL_STYLE, get_settings, neurons_for_steps
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -76,8 +76,10 @@ def _migrate_legacy_neuron_defaults() -> None:
     """Actualiza defaults antiguos sin tocar secretos ni proyectos.
 
     Versiones anteriores guardaban ``cloudflare_steps=3``/``4``,
-    ``neurons_per_image=134``/``58`` y un estilo visual previo. La calidad
-    nativa de FLUX.1 Schnell usa 4 pasos y 173 neuronas por imagen 1024x1024.
+    ``neurons_per_image=134``/``58`` y estilos visuales previos con frases
+    negativas que FLUX interpretaba mal (``pure solid white background``,
+    ``no random crowns``). La calidad nativa de FLUX.1 Schnell usa 4 pasos y
+    173 neuronas por imagen 1024x1024.
     """
 
     legacy_visual_style = (
@@ -108,9 +110,12 @@ def _migrate_legacy_neuron_defaults() -> None:
             connection.execute(
                 text(
                     "UPDATE app_settings SET value = :new "
-                    "WHERE key = 'visual_style' AND value = :legacy"
+                    "WHERE key = 'visual_style' AND ("
+                    "value = :legacy "
+                    "OR value LIKE '%pure solid white background%' "
+                    "OR value LIKE '%no random crowns%')"
                 ),
-                {"new": settings.visual_style, "legacy": legacy_visual_style},
+                {"new": DEFAULT_VISUAL_STYLE, "legacy": legacy_visual_style},
             )
     except Exception:  # pragma: no cover - migración best effort
         logger.exception("No se pudieron migrar los defaults antiguos")

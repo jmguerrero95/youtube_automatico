@@ -36,12 +36,11 @@ def neurons_for_steps(steps: int) -> int:
 
 DEFAULT_VISUAL_STYLE = (
     "clean 2D European ligne claire storybook illustration, crisp thin dark-brown "
-    "ink outlines, complete well-proportioned human figures with clear complete "
-    "heads and faces, simple uncluttered scene with 1 to 3 distinct characters, "
-    "flat warm pastel and earthy watercolor colors, bright airy daylight lighting, "
+    "ink outlines, complete well-proportioned human figures with clear heads and "
+    "natural faces, simple uncluttered scene with 1 to 3 distinct characters, flat "
+    "warm pastel and earthy watercolor colors, bright airy daylight lighting, "
     "full-scene background, wide-angle medium shot with generous headroom, simple "
-    "clean sacred and architectural shapes, no missing heads, no incomplete bodies, "
-    "no random crowns, no 3D render, no photorealism, no text, no watermark"
+    "clean sacred and architectural shapes, no text, no watermark"
 )
 
 

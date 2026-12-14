@@ -23,10 +23,7 @@ from app.providers.base import (
     ProviderUnavailableError,
     TTSProvider,
 )
-from app.providers.cloudflare_provider import (
-    SAFE_NSFW_RETRY_PROMPT,
-    CloudflareImageProvider,
-)
+from app.providers.cloudflare_provider import CloudflareImageProvider
 from app.providers.edge_tts_provider import (
     EdgeTTSProvider,
     WordBoundary,
@@ -154,43 +151,8 @@ async def test_cloudflare_retries_429_then_succeeds() -> None:
 
 
 @pytest.mark.asyncio
-async def test_cloudflare_nsfw_false_positive_retries_with_safe_prompt() -> None:
-    """Un 400/NSFW reintenta una vez en inglés antes de fallar."""
-
-    image = _png_bytes()
-    prompts: list[str] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        prompts.append(json.loads(request.content)["prompt"])
-        if len(prompts) == 1:
-            return httpx.Response(
-                400,
-                json={"errors": [{"message": "NSFW content detected"}]},
-            )
-        return httpx.Response(
-            200,
-            json={"result": {"image": base64.b64encode(image).decode()}},
-        )
-
-    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    provider = CloudflareImageProvider(
-        "acc",
-        "tok",
-        client=client,
-        max_retries=1,
-        retry_base_delay=0,
-    )
-    result = await provider.generate("Escena religiosa con texto en español")
-    assert result == image
-    assert len(prompts) == 2
-    assert prompts[1] == SAFE_NSFW_RETRY_PROMPT
-    assert "español" not in prompts[1]
-    await client.aclose()
-
-
-@pytest.mark.asyncio
-async def test_cloudflare_nsfw_retry_happens_only_once() -> None:
-    """Si el prompt seguro también es rechazado, se marca error."""
+async def test_cloudflare_nsfw_false_positive_fails_without_spending_quota() -> None:
+    """Un 400/NSFW falla de inmediato con un mensaje claro, sin reintento."""
 
     prompts: list[str] = []
 
@@ -209,10 +171,14 @@ async def test_cloudflare_nsfw_retry_happens_only_once() -> None:
         max_retries=3,
         retry_base_delay=0,
     )
-    with pytest.raises(ImageProviderError):
-        await provider.generate("prompt con falso positivo")
-    assert len(prompts) == 2
-    assert prompts[1] == SAFE_NSFW_RETRY_PROMPT
+    original = "Escena religiosa con texto en español"
+    with pytest.raises(ImageProviderError) as error:
+        await provider.generate(original)
+    assert len(prompts) == 1
+    assert prompts[0] == original
+    message = str(error.value)
+    assert "NSFW" in message
+    assert "Ajusta el prompt de esta escena" in message
     await client.aclose()
 
 

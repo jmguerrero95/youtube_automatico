@@ -6,8 +6,9 @@ import io
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
-from PIL import Image
+from PIL import Image, ImageOps
 from sqlalchemy import select
 
 from app.config import get_settings
@@ -298,6 +299,19 @@ async def test_short_reuses_long_image_when_prompt_is_not_distinct(
     assert short_scene.image_9x16_path
     assert Path(short_scene.image_16x9_path).exists()
     assert Path(short_scene.image_9x16_path).exists()
+    # La imagen reutilizada se recorta full-bleed, sin barras blancas.
+    with Image.open(short_scene.image_16x9_path) as long_image:
+        expected = ImageOps.fit(
+            long_image.convert("RGB"),
+            (1080, 1920),
+            method=Image.Resampling.LANCZOS,
+        )
+    with Image.open(short_scene.image_9x16_path) as vertical:
+        assert vertical.size == (1080, 1920)
+        assert np.array_equal(
+            np.asarray(vertical.convert("RGB")),
+            np.asarray(expected),
+        )
     db.close()
 
 
