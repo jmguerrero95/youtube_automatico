@@ -106,6 +106,7 @@ async def test_build_clip_with_parchment_seal_fades_and_audio(
         seal_path=assets["seal"],
         width=1920,
         height=1080,
+        use_parchment=True,
     )
     data = await probe_media(output)
     video = next(s for s in data["streams"] if s["codec_type"] == "video")

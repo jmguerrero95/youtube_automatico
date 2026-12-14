@@ -1,64 +1,32 @@
-"""Guion piloto de 10 min en estilo lined claire / ilustración editorial 2D cálida.
+[CAPITULO: La luz de cada día]
 
-- 8 escenas rápidas (30-38 palabras cada una) para mantener dinamismo visual.
-- 1 cita bíblica silenciosa.
-- 1 bloque [SHORT] vertical de 9:16.
-- Prompts en inglés estilo lined claire, luminosos, con contexto horizontal amplio.
-- Ritmo narrativo: ~148 wpm; cada escena dura ~20 s como máximo.
-"""
+PROMPT: A warm Mediterranean kitchen at sunrise, a mother lighting a small candle with her children, soft golden window light, flat editorial illustration, thin warm brown ink outlines, luminous pastel palette, wide horizontal composition with generous breathing room
+TEXTO: Al amanecer, una madre enciende la vela y reza con sus hijos pequeños. La luz sencilla inunda la mesa y el corazón cada día, recordándoles que Dios escucha siempre cada oración.
 
-# Este guion está diseñado para el nuevo estilo: lienzo blanco #FFFFFF,
-# ilustraciones full-bleed sin pergamino, y mano dibujando con el motor propio.
-# Los prompts describen escenas completas con contexto luminoso y amplio.
+PROMPT: A sunlit village well at midday, an elderly woman offering fresh water to a tired traveler, white limestone walls, olive trees, flat editorial illustration, warm earth tones, gentle shadows, wide horizontal composition
+TEXTO: Junto al pozo, una mujer anciana comparte agua fresca con un viajero cansado. Sus manos arrugadas reflejan años de servicio, ternura, bondad y esperanza, mientras el sol acaricia el pueblo.
 
-PROMPT_BLOCKS = [
-    # Escena 1: Interior acogedor, luz de mañana
-    ("PROMPT: A cozy European kitchen table, morning sunlight, lined claire style, crisp thin brown ink outlines, flat warm pastel colors, a steaming mug, a open book, wide horizontal composition, breathing room top and bottom",
-     "TEXTO: En la luz de la mañana, una taza de café recién servida.")
-    # Escena 2: Pueblo bíblico a plena luz
-    ,
-    ("PROMPT: A small biblical village at noon, white limestone houses, clear blue sky, lined claire style, flat earth tones, gentle shadows, full-scene background, modern editorial art, no dark moody shadows",
-     "TEXTO: Los niños corren por la plaza mientras el sol calienta las piedras.")
-    # Escena 3: Personaje expresivo con vestimenta consistente
-    ,
-    ("PROMPT: A friendly elderly man with a blue cape, walking on a sunlit path, lined claire style, consistent character design, warm earth tones, subtle cel-shading, wide horizontal composition",
-     "TEXTO: Él sonríe y saluda a los vecinos que pasan por la calle.")
-    # Escena 4: Paisaje bíblico extensivo
-    ,
-    ("PROMPT: Rolling hills with olive groves under a bright sky, lined claire style, pastel greens and blues, wide horizontal composition, full-scene background, no 3D render, no photorealism",
-     "TEXTO: Las olas del horizonte susurran historias de viajeros antiguos.")
-    # Escena 5: Momento cálido en interior
-    ,
-    ("PROMPT: A living room with a fireplace, warm lamplight, lined claire style, warm cream tones, wooden furniture, wide horizontal composition",
-     "TEXTO: La noche cae y la familia se reúne alrededor del fuego.")
-    # Escena 6: Cita bíblica silenciosa
-    ,
-    ("[CITA: \"El Señor es mi pastor\" — Salmo 23:1]",
-     "")
-    # Escena 7: Cierre con bloque SHORT
-    ,
-    ("[SHORT]",
-     "PROMPT: A single candle in the darkness, minimal lined claire, pure white background\nTEXTO: Hay una promesa que ninguna noche puede apagar.\n[/SHORT]")
-    # Escena 8: Mensaje final
-    ,
-    ("PROMPT: A wide open road under a vast sky, lined claire style, warm pastel colors, expansive horizon, full-scene background",
-     "TEXTO: La promesa sigue, paso a paso, corazón a corazón.")
-]
+PROMPT: A young shepherd guiding sheep through a green valley under a bright morning sky, distant blue mountains, flat editorial illustration, thin brown ink outlines, soft pastel greens and golds, wide horizontal composition
+TEXTO: Un joven pastor guía sus ovejas por el valle verde. Al caer la tarde, eleva una canción de gratitud porque el Señor lo acompaña y cuida cada paso del rebaño.
 
-# Expandir a texto de guion completo
-script_lines = []
-for prompt, text in PROMPT_BLOCKS:
-    if prompt.startswith("[SHORT]"):
-        script_lines.append("[SHORT]")
-        script_lines.append(prompt)
-        script_lines.append("[/SHORT]")
-    elif prompt.startswith("[CITA:"):
-        script_lines.append(prompt)
-        if text:
-            script_lines.append(f"TEXTO: {text}")
-    else:
-        script_lines.append(prompt)
-        if text:
-            script_lines.append(f"TEXTO: {text}")
+PROMPT: A cheerful village square with children playing among white doves, flowering pots and warm sunlight, flat editorial illustration, clean warm outlines, luminous pastel colors, wide horizontal composition with open sky
+TEXTO: En la plaza del pueblo, los niños juegan entre risas y palomas blancas. Sus voces alegres llenan el aire y recuerdan que la inocencia es un regalo precioso que debemos proteger.
 
-PILOT_SCRIPT = "\n\n".join(script_lines)
+[CITA: "La luz brilla en las tinieblas, y las tinieblas no la vencieron" — Juan 1:5]
+
+PROMPT: A family sharing fresh bread around a wooden table, warm afternoon light through a window, simple clay plates and a linen cloth, flat editorial illustration, thin brown ink outlines, warm cream and amber palette, wide horizontal composition
+TEXTO: Una familia comparte pan recién hecho alrededor de la mesa. Antes de comer, el padre da gracias y pide bendición para quienes hoy tienen el plato vacío y el corazón herido.
+
+PROMPT: An elderly man and a small child sitting on a hillside under a vast starry night sky, a warm lantern glowing beside them, flat editorial illustration, deep blue and gold palette, thin luminous outlines, wide horizontal composition
+TEXTO: Bajo un cielo estrellado, un anciano enseña al niño a contemplar las estrellas. Le dice que cada noche es una promesa del amor fiel y paciente de Dios, que nunca falla.
+
+PROMPT: Soft rain falling over thirsty green fields and a small white house, a woman watching from a window with a grateful smile, flat editorial illustration, fresh greens and warm browns, gentle light, wide horizontal composition
+TEXTO: La lluvia cae suave sobre los campos sedientos. Una mujer observa desde la ventana y agradece el agua que renueva la tierra, porque todo don viene de la providencia amorosa del Señor.
+
+PROMPT: A young woman carrying white flowers toward a small village church at sunset, golden light on white walls and cypress trees, flat editorial illustration, warm pastel palette, thin brown ink outlines, wide horizontal composition
+TEXTO: Al atardecer, una joven lleva flores blancas a la iglesia sencilla del pueblo. Se arrodilla en silencio, eleva una plegaria por los enfermos y siente que la paz de Dios la envuelve.
+
+[SHORT]
+PROMPT: A single white lily opening under a soft beam of morning light, clean flat editorial illustration, thin brown ink outlines, luminous white and warm cream palette, vertical composition with generous empty space
+TEXTO: Una flor blanca se abre bajo la luz de la mañana. Dios sigue regalando esperanza a quien lo busca con corazón sincero.
+[/SHORT]

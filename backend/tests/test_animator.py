@@ -56,10 +56,10 @@ async def test_animator_error_and_timeout(tmp_path: Path) -> None:
     """Test error handling and timeout."""
     image = tmp_path / "scene.png"
     Image.new("RGB", (10, 10), "white").save(image)
-    failing = Path("/tmp/fail.sh")
+    failing = tmp_path / "fail.sh"
     failing.write_text("#!/bin/sh\necho boom >&2\nexit 3\n")
     failing.chmod(0o755)
-    animator = DrawingHandAnimator(timeout=10)
+    animator = DrawingHandAnimator(ffmpeg_bin=str(failing), timeout=10)
     animator._DrawingHandAnimator__hand_asset_path = Path(
         "backend/app/assets/drawing_hand.png"
     )

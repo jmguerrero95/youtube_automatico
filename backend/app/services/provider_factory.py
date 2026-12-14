@@ -136,11 +136,9 @@ def build_pipeline_deps(
     return PipelineDeps(
         tts=_build_tts(config, settings),
         image=_build_image(config, settings, on_cloudflare_image),
-        animator=WhiteboardAnimator(
-            settings.whiteboard_bin,
+        animator=DrawingHandAnimator(
             ffmpeg_bin=settings.ffmpeg_bin,
             timeout=settings.animator_timeout,
-            quality=settings.animator_quality,
         ),
         ffmpeg=FFmpegEngine(
             ffmpeg_bin=settings.ffmpeg_bin,

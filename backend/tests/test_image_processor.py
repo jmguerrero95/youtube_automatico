@@ -21,7 +21,7 @@ from app.pipeline.image_processor import (
 
 
 def _sample_image() -> Image.Image:
-    image = Image.new("RGB", (100, 50), (240, 240, 240))
+    image = Image.new("RGB", (100, 50), (255, 255, 255))
     draw = ImageDraw.Draw(image)
     draw.rectangle((20, 10, 79, 39), fill=(15, 15, 15))
     return image

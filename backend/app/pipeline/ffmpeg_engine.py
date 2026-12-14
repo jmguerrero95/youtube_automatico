@@ -28,10 +28,6 @@ VOICE_FILTER = (
     "alimiter=limit=0.95"
 )
 
-# Color base: blanco neutro puro. Sin tono crema ni textura de pergamino.
-BASE_COLOR = "0xFFFFFF"
-
-
 class FFmpegEngine:
     """Compone clips, concatena y mezcla música sin cargar todo en RAM."""
 
@@ -76,7 +72,7 @@ class FFmpegEngine:
         audio_path: Path,
         output_path: Path,
         duration: float,
-        parchment_path: Path,
+        parchment_path: Path | None = None,
         *,
         seal_path: Path | None = None,
         width: int = 1920,
@@ -106,7 +102,15 @@ class FFmpegEngine:
             MediaProcessError: Si FFmpeg falla.
         """
 
-        for required in (video_source, audio_path, parchment_path):
+        if use_parchment and parchment_path is None:
+            raise MediaProcessError(
+                "use_parchment=True requiere una ruta de pergamino válida"
+            )
+
+        required_inputs: list[Path] = [video_source, audio_path]
+        if use_parchment and parchment_path is not None:
+            required_inputs.append(parchment_path)
+        for required in required_inputs:
             if not required.exists():
                 raise MediaProcessError(f"Entrada inexistente para el clip: {required}")
         if duration <= 0:
@@ -119,34 +123,54 @@ class FFmpegEngine:
             "-hide_banner",
             "-loglevel",
             "error",
-            "-loop",
-            "1",
-            "-framerate",
-            "30",
-            "-i",
-            str(parchment_path),
-            "-i",
-            str(video_source),
-            "-i",
-            str(audio_path),
         ]
+
+        filters: list[str] = []
+        if use_parchment:
+            assert parchment_path is not None
+            command.extend(
+                [
+                    "-loop",
+                    "1",
+                    "-framerate",
+                    "30",
+                    "-i",
+                    str(parchment_path),
+                ]
+            )
+            video_index = 1
+            audio_index = 2
+            filters.extend(
+                [
+                    (
+                        f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
+                        f"crop={width}:{height},setsar=1,format=rgb24[paper]"
+                    ),
+                    (
+                        f"[{video_index}:v]scale={width}:{height}:"
+                        "force_original_aspect_ratio=decrease,"
+                        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=white,"
+                        "setsar=1,format=rgb24[ink]"
+                    ),
+                    "[paper][ink]blend=all_mode=multiply:all_opacity=1[base]",
+                ]
+            )
+        else:
+            video_index = 0
+            audio_index = 1
+            filters.append(
+                f"[{video_index}:v]scale={width}:{height}:"
+                "force_original_aspect_ratio=increase,"
+                f"crop={width}:{height},setsar=1,format=rgb24[base]"
+            )
+
+        command.extend(["-i", str(video_source), "-i", str(audio_path)])
+        next_input_index = audio_index + 1
         seal_index: int | None = None
         if seal_path is not None and seal_path.exists():
-            seal_index = 3
+            seal_index = next_input_index
             command.extend(["-i", str(seal_path)])
 
-        filters: list[str] = [
-            (
-                f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase,"
-                f"crop={width}:{height},setsar=1,format=rgb24[paper]"
-            ),
-            (
-                f"[1:v]scale={width}:{height}:force_original_aspect_ratio=decrease,"
-                f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=white,"
-                "setsar=1,format=rgb24[ink]"
-            ),
-            "[paper][ink]blend=all_mode=multiply:all_opacity=1[base]",
-        ]
         current = "base"
         if seal_index is not None:
             seal_size = 150 if width < height else 170
@@ -183,12 +207,13 @@ class FFmpegEngine:
             current = "subtitled"
 
         fade_out_start = max(0.0, duration - 0.25)
+        fade_color = PARCHMENT_COLOR if use_parchment else "0xFFFFFF"
         filters.append(
-            f"[{current}]fade=t=in:st=0:d=0.25:color={'BASE_COLOR' if use_parchment else '0xFFFFFF'},"
-            f"fade=t=out:st={fade_out_start:.3f}:d=0.25:color={'BASE_COLOR' if use_parchment else '0xFFFFFF'},"
+            f"[{current}]fade=t=in:st=0:d=0.25:color={fade_color},"
+            f"fade=t=out:st={fade_out_start:.3f}:d=0.25:color={fade_color},"
             "format=yuv420p[vout]"
         )
-        filters.append(f"[2:a]{VOICE_FILTER},apad[aout]")
+        filters.append(f"[{audio_index}:a]{VOICE_FILTER},apad[aout]")
 
         command.extend(
             [

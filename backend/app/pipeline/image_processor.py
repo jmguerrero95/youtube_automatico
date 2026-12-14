@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 WHITE = (255, 255, 255)
 PARCHMENT = (243, 234, 216)
@@ -154,16 +154,23 @@ def process_scene_image(
             raise ValueError(f"Imagen generada inválida: {exc}") from exc
     else:
         image = raw_image
-    cleaned = clean_white_background(image)
+
+    # Recorte full-bleed limpio: cubre el encuadre sin deformar ni añadir
+    # bordes blancos, preservando los colores claros de la ilustración.
+    source = image.convert("RGB")
     output_16x9.parent.mkdir(parents=True, exist_ok=True)
-    canvas_16x9 = fit_on_canvas(cleaned, (width, height))
+    canvas_16x9 = ImageOps.fit(
+        source,
+        (width, height),
+        method=Image.Resampling.LANCZOS,
+    )
     canvas_16x9.save(output_16x9, format="PNG", optimize=True)
     vertical: Path | None = None
     if output_9x16 is not None:
-        vertical_height = 1920
-        vertical_width = 1080
-        canvas_9x16 = fit_on_canvas(
-            cleaned, (vertical_width, vertical_height), margin_ratio=0.05
+        canvas_9x16 = ImageOps.fit(
+            source,
+            (1080, 1920),
+            method=Image.Resampling.LANCZOS,
         )
         output_9x16.parent.mkdir(parents=True, exist_ok=True)
         canvas_9x16.save(output_9x16, format="PNG", optimize=True)
@@ -228,6 +235,7 @@ def render_quote_card(
     output_path: Path,
     *,
     size: tuple[int, int] = (1920, 1080),
+    brand_text: str | None = None,
 ) -> Path:
     """Renderiza una placa tipográfica sobre fondo blanco puro.
 
@@ -236,6 +244,7 @@ def render_quote_card(
         reference: Referencia bíblica o autor.
         output_path: PNG de salida.
         size: Tamaño del lienzo.
+        brand_text: Marca opcional; si es ``None`` no se dibuja ningún texto fijo.
 
     Returns:
         Ruta escrita.
@@ -296,13 +305,14 @@ def render_quote_card(
             fill=(94, 76, 52),
             spacing=int(14 * scale),
         )
-    brand_font = load_font("sans", max(14, int(20 * scale)))
-    draw.text(
-        (int(width * 0.05), int(height * 0.95)),
-        "CATÓLICO VIDEO STUDIO",
-        font=brand_font,
-        fill=(165, 148, 122),
-    )
+    if brand_text:
+        brand_font = load_font("sans", max(14, int(20 * scale)))
+        draw.text(
+            (int(width * 0.05), int(height * 0.95)),
+            brand_text,
+            font=brand_font,
+            fill=(165, 148, 122),
+        )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     image.save(output_path, format="PNG", optimize=True)
     return output_path
