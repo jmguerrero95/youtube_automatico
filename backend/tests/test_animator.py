@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 
+import numpy as np
 import pytest
 from PIL import Image
 
-from app.pipeline.animator import DrawingHandAnimator
+from app.pipeline.animator import (
+    HAND_ASSET_PATH,
+    HAND_TIP_OFFSET,
+    HAND_WIDTH_RATIO_LANDSCAPE,
+    HAND_WIDTH_RATIO_PORTRAIT,
+    DrawingHandAnimator,
+)
 
 
 @pytest.mark.asyncio
@@ -18,15 +24,105 @@ async def test_draw_duration_is_85_percent() -> None:
     assert duration == 8.5
 
 
+def test_hand_asset_contract() -> None:
+    """El sprite es 512x512 RGBA y su punta está registrada arriba a la izquierda."""
+    asset = Image.open(HAND_ASSET_PATH).convert("RGBA")
+    assert asset.size == (512, 512)
+    assert asset.getpixel((0, 0))[3] == 0
+    assert asset.getpixel(HAND_TIP_OFFSET)[3] == 255
+    assert asset.getbbox() == (HAND_TIP_OFFSET[0], HAND_TIP_OFFSET[1], 512, 512)
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "ratio"),
+    (
+        (1920, 1080, HAND_WIDTH_RATIO_LANDSCAPE),
+        (1080, 1920, HAND_WIDTH_RATIO_PORTRAIT),
+    ),
+)
+def test_hand_scales_proportionally_and_tip_matches_offset(
+    width: int, height: int, ratio: float
+) -> None:
+    """La mano ocupa ~22 % del ancho en 16:9 y ~32 % en 9:16."""
+    animator = DrawingHandAnimator()
+    asset = animator._load_hand_asset(HAND_ASSET_PATH)
+    assert asset is not None
+
+    resized, tip_offset = DrawingHandAnimator._prepare_hand_asset(
+        asset, width, height
+    )
+
+    expected_width = int(round(width * ratio))
+    scale = expected_width / 512.0
+    expected_tip = (
+        int(round(HAND_TIP_OFFSET[0] * scale)),
+        int(round(HAND_TIP_OFFSET[1] * scale)),
+    )
+
+    assert resized.shape[1] == expected_width
+    assert resized.shape[0] == expected_width
+    assert tip_offset == expected_tip
+    assert DrawingHandAnimator.hand_width_ratio(width, height) == ratio
+    assert resized[tip_offset[1], tip_offset[0], 3] == 255
+
+    # La punta escalada sigue siendo el extremo superior izquierdo del sprite.
+    alpha_rows, alpha_cols = np.nonzero(resized[:, :, 3])
+    assert (int(alpha_cols.min()), int(alpha_rows.min())) == tip_offset
+
+
+def test_overlay_hand_places_tip_exactly_on_stroke_point() -> None:
+    """El píxel registrado de la punta cae exactamente sobre el punto del trazo."""
+    asset = np.zeros((20, 20, 4), dtype=np.uint8)
+    asset[4, 3] = (255, 0, 0, 255)
+    frame = np.full((50, 50, 3), 255, dtype=np.uint8)
+
+    DrawingHandAnimator._overlay_hand(frame, asset, 30, 35, (3, 4))
+
+    assert tuple(frame[35, 30]) == (255, 0, 0)
+    assert tuple(frame[34, 30]) == (255, 255, 255)
+    assert tuple(frame[35, 29]) == (255, 255, 255)
+    assert tuple(frame[35, 31]) == (255, 255, 255)
+
+
+@pytest.mark.parametrize(("width", "height"), ((320, 180), (180, 320)))
+def test_exit_slides_hand_fully_off_screen(width: int, height: int) -> None:
+    """Al final del deslizamiento de 0.35 s la mano ya no cubre ningún píxel."""
+    animator = DrawingHandAnimator(fps=30)
+    asset = animator._load_hand_asset(HAND_ASSET_PATH)
+    assert asset is not None
+    resized, tip_offset = DrawingHandAnimator._prepare_hand_asset(
+        asset, width, height
+    )
+    illustration = np.full((height, width, 3), 255, dtype=np.uint8)
+    edges = np.zeros((height, width), dtype=np.uint8)
+    rest_frames = 15
+    exit_frames = int(round(0.35 * animator.fps))
+
+    frames = list(
+        animator._iter_frames(
+            illustration,
+            edges,
+            resized,
+            hand_tip_offset=tip_offset,
+            contour_frames=1,
+            color_frames=0,
+            rest_frames=rest_frames,
+            width=width,
+            height=height,
+        )
+    )
+
+    # El último frame de salida (índice 10) ya debe ser la ilustración limpia.
+    assert np.array_equal(frames[exit_frames], illustration)
+    assert len(frames) == 1 + rest_frames
+
+
 @pytest.mark.asyncio
 async def test_render_normalizes_resolution_and_duration(tmp_path: Path) -> None:
     """Test that the animator renders a video with correct resolution and duration."""
     image = tmp_path / "scene.png"
     Image.new("RGB", (160, 90), "white").save(image)
     animator = DrawingHandAnimator(ffmpeg_bin="ffmpeg", timeout=60)
-    animator._DrawingHandAnimator__hand_asset_path = Path(
-        "backend/app/assets/drawing_hand.png"
-    )
     output = tmp_path / "output.mp4"
     try:
         await animator.render(image, 5.0, output, width=160, height=90)
@@ -41,12 +137,9 @@ async def test_render_static_card(tmp_path: Path) -> None:
     image = tmp_path / "card.png"
     Image.new("RGB", (320, 180), "white").save(image)
     animator = DrawingHandAnimator(ffmpeg_bin="ffmpeg", timeout=30)
-    animator._DrawingHandAnimator__hand_asset_path = Path(
-        "backend/app/assets/drawing_hand.png"
-    )
     output = tmp_path / "output.mp4"
     try:
-        await animator.render(image, 2.0, output, width=320, height=180)
+        await animator.render_static_card(image, 2.0, output, width=320, height=180)
     except Exception:
         pass
 
@@ -60,9 +153,6 @@ async def test_animator_error_and_timeout(tmp_path: Path) -> None:
     failing.write_text("#!/bin/sh\necho boom >&2\nexit 3\n")
     failing.chmod(0o755)
     animator = DrawingHandAnimator(ffmpeg_bin=str(failing), timeout=10)
-    animator._DrawingHandAnimator__hand_asset_path = Path(
-        "backend/app/assets/drawing_hand.png"
-    )
     output = tmp_path / "output.mp4"
     with pytest.raises(Exception):
         await animator.render(image, 1.0, output, width=10, height=10)
@@ -74,9 +164,6 @@ async def test_animator_validates_inputs(tmp_path: Path) -> None:
     image = tmp_path / "scene.png"
     Image.new("RGB", (10, 10), "white").save(image)
     animator = DrawingHandAnimator(timeout=10)
-    animator._DrawingHandAnimator__hand_asset_path = Path(
-        "backend/app/assets/drawing_hand.png"
-    )
     output = tmp_path / "output.mp4"
     try:
         await animator.render(image, 1.0, output, width=10, height=10)

@@ -281,8 +281,17 @@ async def test_cancellation(
 @pytest.mark.asyncio
 async def test_generates_short_with_burned_subtitles_and_closing(
     orchestrator: tuple[Orchestrator, FakeTTS, FakeImage, FakeAnimator],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     instance, _tts, _image, _animator = orchestrator
+    recorded_parchment_flags: list[bool | None] = []
+    original_build_clip = FFmpegEngine.build_clip
+
+    async def spy_build_clip(self, *args: Any, **kwargs: Any) -> Path:
+        recorded_parchment_flags.append(kwargs.get("use_parchment"))
+        return await original_build_clip(self, *args, **kwargs)
+
+    monkeypatch.setattr(FFmpegEngine, "build_clip", spy_build_clip)
     db = SessionLocal()
     script = (
         "PROMPT: A lamp in the darkness, black ink\n"
@@ -312,6 +321,9 @@ async def test_generates_short_with_burned_subtitles_and_closing(
     assert any(stream["codec_type"] == "audio" for stream in media["streams"])
     # Escena del Short (1 s) + tarjeta de cierre (3 s).
     assert float(media["format"]["duration"]) >= 3.9
+    # El orquestador propaga siempre la configuración global (por defecto False).
+    assert recorded_parchment_flags
+    assert all(flag is False for flag in recorded_parchment_flags)
     scenes = list(db.scalars(select(Scene).where(Scene.project_id == project_id)))
     short_scene = next(scene for scene in scenes if scene.is_short)
     assert short_scene.short_clip_path and Path(short_scene.short_clip_path).exists()

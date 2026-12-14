@@ -170,9 +170,9 @@ async def health() -> JSONResponse:
             "ffprobe": {"ok": ffprobe_ok, "detail": ffprobe_detail},
             "database": {"ok": db_ok, "url": settings.resolved_database_url},
             "data_writable": {"ok": data_writable, "detail": probe_detail},
-            "whiteboard_animator": {
-                "ok": bool(shutil.which(settings.whiteboard_bin)),
-                "binary": settings.whiteboard_bin,
+            "animator": {
+                "ok": True,
+                "engine": "DrawingHandAnimator",
             },
         },
         "timestamp": datetime.now(timezone.utc).isoformat(),

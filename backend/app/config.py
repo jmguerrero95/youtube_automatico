@@ -46,7 +46,9 @@ class Settings(BaseSettings):
         music_volume: Volumen relativo de la música de fondo.
         short_closing_text: Texto de la tarjeta final de los Shorts.
         worker_enabled: Permite desactivar el worker en pruebas.
-        whiteboard_bin: Ejecutable de whiteboard-animator.
+        whiteboard_bin: **Deprecado**. El motor propio ``DrawingHandAnimator``
+            sustituyó a whiteboard-animator; se conserva solo para aceptar
+            variables ``WHITEBOARD_BIN`` existentes sin romper despliegues.
         ffmpeg_bin: Ejecutable de FFmpeg.
         ffprobe_bin: Ejecutable de ffprobe.
         piper_bin: Ejecutable opcional de Piper TTS.
@@ -92,6 +94,8 @@ class Settings(BaseSettings):
     worker_enabled: bool = True
     worker_poll_interval: float = 1.0
 
+    # Deprecado: se mantiene para compatibilidad con entornos que aún definan
+    # WHITEBOARD_BIN. El pipeline usa DrawingHandAnimator.
     whiteboard_bin: str = "whiteboard-animate"
     ffmpeg_bin: str = "ffmpeg"
     ffprobe_bin: str = "ffprobe"

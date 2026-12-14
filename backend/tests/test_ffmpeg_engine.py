@@ -142,6 +142,53 @@ async def test_build_clip_with_parchment_seal_fades_and_audio(
 
 
 @pytest.mark.asyncio
+async def test_build_clip_without_parchment_keeps_white_background(
+    tmp_path: Path, assets: dict[str, Path]
+) -> None:
+    """Con ``use_parchment=False`` el pergamino no se aplica aunque exista."""
+    engine = FFmpegEngine(fonts_dir="/usr/share/fonts")
+    output = tmp_path / "clip_white.mp4"
+    await engine.build_clip(
+        assets["video"],
+        assets["audio"],
+        output,
+        2.0,
+        assets["parchment"],
+        width=1920,
+        height=1080,
+        use_parchment=False,
+    )
+    data = await probe_media(output)
+    video = next(s for s in data["streams"] if s["codec_type"] == "video")
+    assert video["width"] == 1920
+    assert video["height"] == 1080
+
+    frame = tmp_path / "frame_white.png"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-ss",
+            "1.0",
+            "-i",
+            str(output),
+            "-frames:v",
+            "1",
+            str(frame),
+        ],
+        check=True,
+        timeout=60,
+    )
+    array = np.asarray(Image.open(frame).convert("RGB")).astype(int)
+    background = array[10, 10]
+    assert np.all(background >= 250)
+    assert np.array_equal(background, array[10, 1910])
+
+
+@pytest.mark.asyncio
 async def test_concat_and_music_mix(
     tmp_path: Path, assets: dict[str, Path]
 ) -> None:

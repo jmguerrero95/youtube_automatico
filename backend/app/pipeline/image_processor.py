@@ -323,6 +323,7 @@ def render_closing_card(
     output_path: Path,
     *,
     size: tuple[int, int] = (1080, 1920),
+    brand_text: str | None = None,
 ) -> Path:
     """Crea la tarjeta final de un Short.
 
@@ -330,6 +331,7 @@ def render_closing_card(
         text: Mensaje configurable.
         output_path: PNG de salida.
         size: Resolución vertical.
+        brand_text: Marca opcional; si es ``None`` o está vacía no se dibuja.
 
     Returns:
         Ruta escrita.
@@ -341,7 +343,6 @@ def render_closing_card(
     scale = min(width / 1080, height / 1920)
     font = load_font("serif_bold", max(24, int(66 * scale)))
     arrow_font = load_font("sans_bold", max(30, int(110 * scale)))
-    small_font = load_font("sans", max(14, int(24 * scale)))
     lines = _wrap_with_font(text, font, int(width * 0.82), max_lines=8)
     total = len(lines) * int(92 * scale)
     y = (height - total) // 2 - int(80 * scale)
@@ -357,14 +358,15 @@ def render_closing_card(
             font=arrow_font,
             fill=(150, 112, 50),
         )
-    brand = "CATÓLICO VIDEO STUDIO"
-    bbox = draw.textbbox((0, 0), brand, font=small_font)
-    draw.text(
-        ((width - (bbox[2] - bbox[0])) // 2, int(height * 0.93)),
-        brand,
-        font=small_font,
-        fill=(160, 145, 120),
-    )
+    if brand_text:
+        brand_font = load_font("sans", max(14, int(24 * scale)))
+        bbox = draw.textbbox((0, 0), brand_text, font=brand_font)
+        draw.text(
+            ((width - (bbox[2] - bbox[0])) // 2, int(height * 0.93)),
+            brand_text,
+            font=brand_font,
+            fill=(160, 145, 120),
+        )
     output_path.parent.mkdir(parents=True, exist_ok=True)
     image.save(output_path, format="PNG", optimize=True)
     return output_path

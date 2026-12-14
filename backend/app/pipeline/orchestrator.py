@@ -886,6 +886,7 @@ class Orchestrator:
                     seal_path=seal,
                     width=1920,
                     height=1080,
+                    use_parchment=self.settings.use_parchment,
                 )
                 scene.clip_path = str(clip)
                 scene.status = SceneStatus.RENDERED
@@ -1057,6 +1058,7 @@ class Orchestrator:
                     height=1920,
                     subtitles_path=Path(scene.srt_path),
                     burn_subtitles=True,
+                    use_parchment=self.settings.use_parchment,
                 )
                 scene.short_clip_path = str(clip)
                 db.add(scene)
@@ -1106,6 +1108,7 @@ class Orchestrator:
             seal_path=seal,
             width=1080,
             height=1920,
+            use_parchment=self.settings.use_parchment,
         )
         short_clips.append(closing_clip)
         short_concat = (

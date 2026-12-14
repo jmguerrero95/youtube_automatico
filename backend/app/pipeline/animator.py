@@ -39,8 +39,12 @@ logger = logging.getLogger(__name__)
 
 HAND_ASSET_PATH = Path(__file__).resolve().parent.parent / "assets" / "drawing_hand.png"
 
-# Coordenada exacta de la punta del lápiz dentro del sprite 360x360.
+# Coordenada exacta de la punta del lápiz dentro del sprite 512x512.
 HAND_TIP_OFFSET = (12, 12)
+
+# Proporción del sprite respecto al ancho del lienzo.
+HAND_WIDTH_RATIO_LANDSCAPE = 0.22
+HAND_WIDTH_RATIO_PORTRAIT = 0.32
 
 # Tinta marrón oscura usada para el trazado de contornos.
 INK_COLOR = (45, 35, 28)
@@ -129,6 +133,65 @@ class DrawingHandAnimator:
             return None
 
     @staticmethod
+    def hand_width_ratio(width: int, height: int) -> float:
+        """Devuelve la proporción del sprite según la orientación del lienzo."""
+
+        return (
+            HAND_WIDTH_RATIO_PORTRAIT
+            if height > width
+            else HAND_WIDTH_RATIO_LANDSCAPE
+        )
+
+    @classmethod
+    def _prepare_hand_asset(
+        cls,
+        hand_asset: Optional[np.ndarray],
+        width: int,
+        height: int,
+    ) -> tuple[Optional[np.ndarray], tuple[int, int]]:
+        """Escala el sprite y su punta para que la mano tenga tamaño natural.
+
+        El sprite ocupa ~22 % del ancho en 16:9 y ~32 % en 9:16. La punta del
+        lápiz se escala con el mismo factor para que siga coincidiendo con el
+        trazo.
+        """
+
+        if hand_asset is None:
+            return None, HAND_TIP_OFFSET
+
+        asset_h, asset_w = hand_asset.shape[:2]
+        if asset_w <= 0 or asset_h <= 0:  # pragma: no cover - asset inválido
+            return None, HAND_TIP_OFFSET
+
+        target_width = max(1, int(round(width * cls.hand_width_ratio(width, height))))
+        scale = target_width / float(asset_w)
+        target_height = max(1, int(round(asset_h * scale)))
+        resized = np.array(
+            Image.fromarray(hand_asset, mode="RGBA").resize(
+                (target_width, target_height),
+                Image.Resampling.LANCZOS,
+            ),
+            dtype=np.uint8,
+            copy=True,
+        )
+        tip_x = int(round(HAND_TIP_OFFSET[0] * scale))
+        tip_y = int(round(HAND_TIP_OFFSET[1] * scale))
+
+        # LANCZOS puede dejar un halo casi transparente por encima/izquierda de
+        # la punta. Lo eliminamos para que el píxel registrado sea exactamente
+        # el extremo superior izquierdo del sprite y la punta coincida con el
+        # punto del trazo.
+        if 0 <= tip_y < target_height:
+            resized[:tip_y, :, 3] = 0
+        if 0 <= tip_x < target_width:
+            resized[:, :tip_x, 3] = 0
+        if 0 <= tip_y < target_height and 0 <= tip_x < target_width:
+            resized[tip_y, tip_x, :3] = (48, 45, 43)
+            resized[tip_y, tip_x, 3] = 255
+
+        return resized, (tip_x, tip_y)
+
+    @staticmethod
     def _extract_edges(image_rgb: np.ndarray) -> np.ndarray:
         """Extrae los bordes de una ilustración RGB con Canny.
 
@@ -199,6 +262,7 @@ class DrawingHandAnimator:
         hand_asset: Optional[np.ndarray],
         tip_x: float,
         tip_y: float,
+        tip_offset: tuple[int, int] = HAND_TIP_OFFSET,
     ) -> None:
         """Superpone la mano alineando su punta exactamente en ``(tip_x, tip_y)``."""
 
@@ -207,8 +271,8 @@ class DrawingHandAnimator:
 
         frame_h, frame_w = frame.shape[:2]
         asset_h, asset_w = hand_asset.shape[:2]
-        left = int(round(tip_x)) - HAND_TIP_OFFSET[0]
-        top = int(round(tip_y)) - HAND_TIP_OFFSET[1]
+        left = int(round(tip_x)) - tip_offset[0]
+        top = int(round(tip_y)) - tip_offset[1]
 
         x1 = max(0, left)
         y1 = max(0, top)
@@ -235,6 +299,7 @@ class DrawingHandAnimator:
         edges: np.ndarray,
         hand_asset: Optional[np.ndarray],
         *,
+        hand_tip_offset: tuple[int, int],
         contour_frames: int,
         color_frames: int,
         rest_frames: int,
@@ -244,7 +309,8 @@ class DrawingHandAnimator:
         """Genera los frames uno a uno, sin acumularlos en memoria."""
 
         canvas = np.full((height, width, 3), 255, dtype=np.uint8)
-        last_x, last_y = float(HAND_TIP_OFFSET[0]), float(HAND_TIP_OFFSET[1])
+        last_x = float(hand_tip_offset[0])
+        last_y = float(hand_tip_offset[1])
 
         # --- Fase 1: trazado acumulativo de contornos ---
         chunks = self._build_contour_chunks(edges, height, contour_frames)
@@ -267,7 +333,9 @@ class DrawingHandAnimator:
                     last_x = float(segment[-1][0])
                     last_y = float(segment[-1][1])
             frame = canvas.copy()
-            self._overlay_hand(frame, hand_asset, last_x, last_y)
+            self._overlay_hand(
+                frame, hand_asset, last_x, last_y, hand_tip_offset
+            )
             yield frame
 
         # --- Fase 2: coloreado suave vectorizado ---
@@ -303,23 +371,27 @@ class DrawingHandAnimator:
                 tip_y = front - tip_x
                 last_x = tip_x
                 last_y = tip_y
-                self._overlay_hand(frame, hand_asset, tip_x, tip_y)
+                self._overlay_hand(
+                    frame, hand_asset, tip_x, tip_y, hand_tip_offset
+                )
                 yield frame
 
         # --- Reposo final: la mano sale y queda la ilustración limpia ---
         exit_frames = min(rest_frames, int(round(0.35 * self.fps)))
         if exit_frames > 0:
-            asset_w = hand_asset.shape[1] if hand_asset is not None else 360
-            asset_h = hand_asset.shape[0] if hand_asset is not None else 360
-            end_x = float(width + asset_w - HAND_TIP_OFFSET[0])
-            end_y = float(height + asset_h - HAND_TIP_OFFSET[1])
+            asset_w = hand_asset.shape[1] if hand_asset is not None else 512
+            asset_h = hand_asset.shape[0] if hand_asset is not None else 512
+            end_x = float(width + asset_w - hand_tip_offset[0])
+            end_y = float(height + asset_h - hand_tip_offset[1])
             for index in range(exit_frames):
                 progress = (index + 1) / float(max(1, exit_frames))
                 smooth = progress * progress * (3.0 - 2.0 * progress)
                 tip_x = last_x + (end_x - last_x) * smooth
                 tip_y = last_y + (end_y - last_y) * smooth
                 frame = illustration_resized.copy()
-                self._overlay_hand(frame, hand_asset, tip_x, tip_y)
+                self._overlay_hand(
+                    frame, hand_asset, tip_x, tip_y, hand_tip_offset
+                )
                 yield frame
 
         clean_frames = max(0, rest_frames - exit_frames)
@@ -380,7 +452,11 @@ class DrawingHandAnimator:
             interpolation=cv2.INTER_LANCZOS4,
         )
         edges = self._extract_edges(illustration_resized)
-        hand_asset = self._load_hand_asset(self.hand_asset)
+        hand_asset, hand_tip_offset = self._prepare_hand_asset(
+            self._load_hand_asset(self.hand_asset),
+            width,
+            height,
+        )
 
         draw_duration = self.calculate_draw_duration(audio_duration)
         total_frames = max(1, int(round(max(0.0, audio_duration) * self.fps)))
@@ -396,6 +472,7 @@ class DrawingHandAnimator:
             illustration_resized,
             edges,
             hand_asset,
+            hand_tip_offset=hand_tip_offset,
             contour_frames=contour_frames,
             color_frames=color_frames,
             rest_frames=rest_frames,

@@ -118,6 +118,23 @@ def test_quote_and_closing_cards(tmp_path: Path) -> None:
     assert Image.open(closing).size == (1080, 1920)
 
 
+def test_closing_card_brand_is_optional(tmp_path: Path) -> None:
+    default = tmp_path / "closing_default.png"
+    render_closing_card("Historia completa aquí abajo", default)
+    array = np.asarray(Image.open(default).convert("RGB"))
+    # Sin brand_text no debe quedar ningún texto de marca en la franja inferior.
+    assert np.count_nonzero(array[1700:, :, :].mean(axis=2) < 250) == 0
+
+    branded = tmp_path / "closing_branded.png"
+    render_closing_card(
+        "Historia completa aquí abajo",
+        branded,
+        brand_text="Comunidad de Luz",
+    )
+    branded_array = np.asarray(Image.open(branded).convert("RGB"))
+    assert np.count_nonzero(branded_array[1700:, :, :].mean(axis=2) < 250) > 0
+
+
 def test_invalid_image_bytes_raise(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         process_scene_image(b"not-an-image", tmp_path / "x.png")
